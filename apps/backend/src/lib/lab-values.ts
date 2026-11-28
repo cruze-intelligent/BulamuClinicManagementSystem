@@ -10,6 +10,7 @@ export type LabFlag = 'H' | 'L' | 'A' | null;
 export type LabValue = { name: string; value: string; unit: string | null; low: number | null; high: number | null; normal: string | null; flag: LabFlag };
 
 const MAX_VALUES = 60;
+const MAX_VALUE_LENGTH = 1000;
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v: unknown): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -49,7 +50,7 @@ export function parseLabValues(input: unknown): { values: LabValue[] | null } | 
   for (const row of input) {
     const r = (row && typeof row === 'object' ? row : {}) as Record<string, unknown>;
     const name = text(r.name, 60);
-    const value = text(r.value, 40);
+    const value = text(r.value, MAX_VALUE_LENGTH);
     if (!name) return { error: 'Each value needs its name' };
     if (!value) continue;
     const low = num(r.low);

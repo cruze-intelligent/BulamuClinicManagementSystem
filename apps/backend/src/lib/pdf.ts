@@ -780,12 +780,23 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
         const y = doc.y;
         const flagged = !!v.flag;
         const cells = [v.name, v.value, flagWord(v.flag) || (v.low !== null || v.high !== null || v.normal ? 'Normal' : ''), labReference(v), v.unit ?? ''];
+        const rowHeight = Math.max(10.2, ...cells.map((cell, i) => {
+          const red = flagged && (i === 1 || i === 2);
+          const bold = red || (cellLine && i !== 2);
+          doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5);
+          return doc.heightOfString(cell, { width: cols[i].w - 4 });
+        }));
+        if (y + rowHeight > pageEnd()) {
+          continuePage();
+          header();
+        }
+        const rowTop = doc.y;
         cells.forEach((cell, i) => {
           const red = flagged && (i === 1 || i === 2);
           const bold = red || (cellLine && i !== 2);
-          doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(red ? '#b91c1c' : i === 2 ? MUTED : INK).text(cell, cols[i].x, y, { width: cols[i].w - 4, lineBreak: false, ellipsis: true });
+          doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(red ? '#b91c1c' : i === 2 ? MUTED : INK).text(cell, cols[i].x, rowTop, { width: cols[i].w - 4 });
         });
-        doc.y = y + 10.2;
+        doc.y = rowTop + rowHeight;
       });
       if (test.comment) doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(INK).text(`Comment: ${test.comment}`, L, doc.y + 2, { width: W });
     } else {

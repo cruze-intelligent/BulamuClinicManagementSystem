@@ -185,15 +185,23 @@ export function labPanelFor(testName: string): LabPanel | undefined {
 /** The range that applies to this patient: by sex where it differs, else the common one. */
 export function rangeFor(parameter: LabParameter, sex?: string | null): LabRange | undefined {
   const s = (sex ?? '').toUpperCase();
-  if (s === 'MALE' && parameter.male) return parameter.male;
-  if (s === 'FEMALE' && parameter.female) return parameter.female;
+  if (parameter.male || parameter.female) {
+    if (s === 'MALE') return parameter.male ?? parameter.range;
+    if (s === 'FEMALE') return parameter.female ?? parameter.range;
+    // Never silently apply a male interval when the patient's sex is not known.
+    return parameter.range;
+  }
   return parameter.range ?? parameter.male ?? parameter.female;
 }
 
 /** The empty result rows for a test, with this patient's reference ranges filled in. */
-export function blankValues(panel: LabPanel, sex?: string | null): LabValue[] {
+export function blankValues(panel: LabPanel, sex?: string | null, ageYears?: number | null): LabValue[] {
+  // The CBC template contains common adult ranges only. Do not show or flag a
+  // child against adult intervals; the lab enters its analyser's age-specific
+  // range on the result, which is then saved and printed with that result.
+  const pediatricCbc = panel.test === 'Complete blood count (CBC)' && ageYears !== null && ageYears !== undefined && ageYears < 18;
   return panel.parameters.map((p) => {
-    const range = rangeFor(p, sex);
+    const range = pediatricCbc ? undefined : rangeFor(p, sex);
     return { name: p.name, value: '', unit: p.unit, low: range?.low ?? null, high: range?.high ?? null, normal: p.normal ?? null };
   });
 }

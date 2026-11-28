@@ -21,6 +21,7 @@ import {
 } from '@/lib/local-first';
 import { useAuth } from '@/lib/useAuth';
 import { roleLabel } from '@/lib/role-labels';
+import { calculateAgeYears } from '@/lib/age';
 import { LAB_TESTS_CATALOG, LAB_TEST_GROUPS, findLabTest } from '@/lib/lab-tests-catalog';
 import { formatDayTime } from '@/lib/time';
 import { openPdfWithAuth } from '@/lib/download';
@@ -232,9 +233,11 @@ function LabTestCard({
   const hint = findLabTest(test.testName)?.resultHint;
   // A test with a result template (a blood count, kidney tests...) is entered value by value.
   const panel = labPanelFor(test.testName);
+  const patientAgeYears = test.patient?.dateOfBirth ? calculateAgeYears(test.patient.dateOfBirth, new Date(test.createdAt)) : null;
+  const pediatricCbc = panel?.test === 'Complete blood count (CBC)' && patientAgeYears !== null && patientAgeYears < 18;
   const startValues = (): LabValue[] => (test.values?.length && panel
-    ? blankValues(panel, test.patient?.sex).map((row) => ({ ...row, ...(test.values!.find((v) => v.name === row.name) ?? {}) }))
-    : panel ? blankValues(panel, test.patient?.sex) : []);
+    ? blankValues(panel, test.patient?.sex, patientAgeYears).map((row) => ({ ...row, ...(test.values!.find((v) => v.name === row.name) ?? {}) }))
+    : panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : []);
   const [values, setValues] = useState<LabValue[]>(startValues);
   const [comment, setComment] = useState(test.comment ?? '');
   const byValue = !!panel;
@@ -376,6 +379,16 @@ function LabTestCard({
           {byValue ? (
             <>
               <p className="text-sm font-medium">{mode === 'amend' ? 'Corrected values' : 'Values'}</p>
+              {panel?.test === 'Complete blood count (CBC)' && (
+                <p className="text-xs text-slate-600 dark:text-slate-400">
+                  CBC reference ranges vary by age and sex. {pediatricCbc
+                    ? 'Adult defaults are cleared for this patient; enter the age- and sex-specific intervals from your analyser.'
+                    : patientAgeYears === null
+                      ? 'The patient’s age is not recorded; confirm each range with your analyser.'
+                      : `Review the ranges for this ${test.patient?.sex?.toLowerCase() || 'unspecified sex'}, ${patientAgeYears}-year-old patient.`}
+                  {' '}Decimal points are accepted.
+                </p>
+              )}
               <LabValuesForm idPrefix={`value-${test.id}`} values={values} onChange={setValues} />
               <Label htmlFor={`comment-${test.id}`}>Comment <span className="font-normal text-slate-500">(optional)</span></Label>
               <Textarea id={`comment-${test.id}`} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="e.g. Microcytic picture - suggest iron studies" maxLength={1000} />
