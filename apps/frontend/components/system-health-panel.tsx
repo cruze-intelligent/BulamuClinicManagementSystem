@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { BarList, StatTile, TimeSeriesChart } from '@/components/analytics-charts';
 import { EmailDeliveryCard, type MailStatus } from '@/components/email-delivery-card';
+import { SampleDocumentsCard } from '@/components/sample-documents-card';
 import { formatBytes, formatNumber, formatUptime } from '@/lib/analytics-format';
 import { formatDateTime, formatTime } from '@/lib/time';
 import { useAuth } from '@/lib/useAuth';
@@ -99,6 +100,7 @@ export function SystemHealthPanel() {
         <p>{error}</p>
         {system && <p>Showing the last successful check. These readings may be out of date.</p>}
       </Card>}
+      <SampleDocumentsCard inbox={system?.mail?.operatorInbox ?? null} />
       {system && <div className="space-y-6" aria-busy={loading}>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatTile label="Database response" value={`${system.database.pingMs} ms`} hint={`${formatBytes(system.database.sizeBytes)} stored`} />
@@ -124,7 +126,7 @@ export function SystemHealthPanel() {
 
         {system.mail && <EmailDeliveryCard initial={system.mail} />}
         <p className="text-xs text-muted-foreground">
-          Demos and the sample documents and emails are under <Link href="/super-admin/demos" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">Demos</Link> in the menu.
+          Demo facilities and another copy of the sample tools are under <Link href="/super-admin/demos" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">Demos</Link> in the menu.
         </p>
 
         <Card className="p-4 gap-3">

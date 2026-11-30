@@ -73,9 +73,9 @@ describe('system health', () => {
       .mockResolvedValueOnce({ ok: true, json: async () => ({ result: { sent: true }, mail: updated.mail }) });
     vi.stubGlobal('fetch', fetcher);
     render(<SystemHealthPanel />);
-    await screen.findByText('operator@example.test');
+    await screen.findAllByText('operator@example.test');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh system health' }));
-    expect(await screen.findByText('updated@example.test')).toBeVisible();
+    expect((await screen.findAllByText('updated@example.test'))[0]).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Send test email' }));
     expect(await screen.findByText(/Test email handed to the mail server/)).toBeVisible();
     expect(fetcher).toHaveBeenLastCalledWith(expect.stringMatching(/\/super-admin\/system\/test-email$/), expect.objectContaining({ method: 'POST' }));
@@ -88,5 +88,30 @@ describe('system health', () => {
     render(<SystemHealthPanel />);
     expect(screen.queryByRole('region', { name: 'System health' })).toBeNull();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('preserves sample-document and sample-email sending from System Health', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(goodResponse())
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ result: { sent: true }, documents: ['invoice', 'prescription'] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ sent: 4, total: 4 }) });
+    vi.stubGlobal('fetch', fetcher);
+    render(<SystemHealthPanel />);
+    await screen.findByText('Database response');
+    fireEvent.click(screen.getByRole('button', { name: 'Send sample documents' }));
+    expect(await screen.findByText('2 sample documents sent to operator@example.test.')).toBeVisible();
+    expect(fetcher).toHaveBeenLastCalledWith(expect.stringMatching(/\/super-admin\/system\/sample-documents$/), expect.objectContaining({ method: 'POST', headers: { Authorization: 'Bearer operator-test-token' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send sample emails' }));
+    expect(await screen.findByText('4 sample emails sent to operator@example.test, one per message.')).toBeVisible();
+    expect(fetcher).toHaveBeenLastCalledWith(expect.stringMatching(/\/super-admin\/system\/sample-emails$/), expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('keeps sample tools available when the health summary fails', async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error('Health temporarily unavailable'));
+    vi.stubGlobal('fetch', fetcher);
+    render(<SystemHealthPanel />);
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Send sample documents' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send sample emails' })).toBeEnabled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
