@@ -77,7 +77,7 @@ export default function NursingPage() {
     const query = patientSearch.trim().toLocaleLowerCase();
     return admissions.filter((admission) => !query || `${admission.patient.name} ${admission.ward.name} ${admission.bed ?? ''}`.toLocaleLowerCase().includes(query));
   }, [admissions, patientSearch]);
-  const patientCount = admissions.length;
+  const patientCount = new Set(orders.map((order) => order.admission.id)).size;
 
   const openRecord = (order: Order) => {
     setSelected(order); setStatus('GIVEN'); setDose(order.dose); setRoute(order.route ?? ''); setStockQuantity('');
@@ -120,7 +120,7 @@ export default function NursingPage() {
       </section>
 
       {error && <Card role="alert" className="border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{error}</Card>}
-      {orders.length > 0 && <section aria-label="Inpatients" className="space-y-3">
+      {admissions.length > 0 && <section aria-label="Inpatients" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">Patients</h2><p className="text-sm text-slate-500">Open a patient to review their medication chart and administered-dose counts.</p></div><Input aria-label="Find inpatient" className="max-w-sm" placeholder="Search patients, wards or beds" value={patientSearch} onChange={(event) => setPatientSearch(event.target.value)} /></div>
         {patients.map((admission) => { const patientOrders = orders.filter((order) => order.admission.id === admission.id); const expanded = openedPatientId === admission.id; const count = patientOrders.reduce((n, order) => n + order.administrationCount, 0); return <Card key={admission.id} className="overflow-hidden"><button type="button" aria-expanded={expanded} onClick={() => setOpenedPatientId(expanded ? null : admission.id)} className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-900"><span><strong className="block">{admission.patient.name}</strong><span className="text-sm text-slate-500">{admission.ward.name}{admission.bed ? ` · Bed ${admission.bed}` : ''}</span></span><span className="text-right text-sm"><strong>{patientOrders.length}</strong><span className="block text-xs text-slate-500">prescriptions · {count} doses given</span></span></button>{expanded && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-sm text-slate-500">{patientOrders.length ? 'Medication prescriptions and treatment records for this patient are shown below.' : 'This patient has no active medication prescriptions.'} <Link href={`/wards/admission?id=${admission.id}`} className="underline">Open full chart</Link></p>{canBill && <Link href={`/invoices?q=${encodeURIComponent(admission.patient.name)}`} className="text-sm font-medium text-emerald-800 underline dark:text-emerald-300">Open patient bill</Link>}</div>}</Card>; })}
         {patients.length === 0 && <Card className="p-6 text-center text-sm text-slate-500">No patients match that search.</Card>}
