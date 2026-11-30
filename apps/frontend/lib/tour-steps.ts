@@ -77,7 +77,12 @@ export const TOUR_STEPS: Record<string, TourStep[]> = {
     {
       target: nav('/super-admin/analytics'), where: 'Menu', icon: BarChart3,
       title: 'Platform analytics',
-      body: 'How the platform is being used and how the system is running: active staff, facility engagement, sign-ins, and the System tab with email delivery and a test-email button.',
+      body: 'How the platform is being used: active staff, facility engagement, sign-ins, and platform reports. The System health tab also opens the health checks.',
+    },
+    {
+      target: nav('/super-admin/system'), where: 'Menu', icon: ShieldCheck,
+      title: 'System health',
+      body: 'Check API performance, database connectivity, document storage and email delivery. Health checks load independently of analytics, with a refresh button and a clear warning if a check fails.',
     },
     {
       target: nav('/super-admin/finances'), where: 'Menu', icon: Wallet,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
   Activity,
   Building2,
@@ -352,6 +353,13 @@ export default function SuperAdminPage() {
       </section>
 
       <SuperAdminNotificationPanel pendingFacilities={pending.length} />
+      <Card className="flex flex-wrap items-start justify-between gap-3 p-5 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-semibold"><Activity className="size-5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" /> System health</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">API performance, database connectivity, document storage and email delivery.</p>
+        </div>
+        <Button asChild variant="outline"><Link href="/super-admin/system">Open system health</Link></Button>
+      </Card>
       <SuperAdminFacilityReminders />
 
       {decisionNotice && (

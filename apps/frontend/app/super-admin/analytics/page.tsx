@@ -13,12 +13,11 @@ import { facilityTypeLabel } from '@/lib/facility-types';
 import { roleLabel } from '@/lib/role-labels';
 import { BarList, ShareRow, StatTile, TimeSeriesChart } from '@/components/analytics-charts';
 import { FacilityDetailsModal } from '@/components/facility-details-modal';
-import { EmailDeliveryCard, MailStatus } from '@/components/email-delivery-card';
-import Link from 'next/link';
+import { SystemHealthPanel } from '@/components/system-health-panel';
 import {
-  ENGAGEMENT_LABELS, Point, compactNumber, engagementRank, formatBytes, formatNumber, formatPercent, formatUptime, humanize, timeAgo,
+  ENGAGEMENT_LABELS, Point, compactNumber, engagementRank, formatNumber, formatPercent, humanize, timeAgo,
 } from '@/lib/analytics-format';
-import { formatDate, formatDateTime, formatTime } from '@/lib/time';
+import { formatDate } from '@/lib/time';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
 
@@ -64,38 +63,8 @@ type StaffRow = {
   id: string; name: string; email: string; role: string; isActive: boolean; lastLoginAt: string | null; lastSeenAt: string | null;
   activeDaysLast30: number; clinic: { id: string; name: string; facilityCode: string };
 };
-type Runtime = {
-  startedAt: string; uptimeSeconds: number;
-  sinceStart: Summary; lastHour: Summary & { perMinute: Array<{ minute: string; requests: number; serverErrors: number }> };
-  busiestRoutes: RouteRow[]; slowestRoutes: RouteRow[]; erroringRoutes: RouteRow[];
-};
-type Summary = { requests: number; serverErrors: number; clientErrors: number; serverErrorRate: number; p50: { ms: number; overflow: boolean } | null; p95: { ms: number; overflow: boolean } | null };
-type RouteRow = { route: string; requests: number; errors: number; avgMs: number; maxMs: number };
-type SystemReport = {
-  server: { nodeVersion: string; environment: string; release: string | null; memoryRssMb: number; heapUsedMb: number };
-  database: {
-    pingMs: number; sizeBytes: number; migrationsApplied: number; latestMigration: string | null;
-    largestTables: Array<{ name: string; bytes: number; rows: number }>;
-    totals: { facilities: number; users: number; patients: number; consultations: number; auditEntries: number };
-  };
-  storage: { documents: number; documentBytes: number; persistent: boolean; missing?: number };
-  configuration: Array<{ key: string; label: string; ok: boolean; hint: string }>;
-  runtime: Runtime;
-  mail?: MailStatus;
-};
-
 const TABS = ['Overview', 'Facilities', 'Users', 'System'] as const;
 type Tab = (typeof TABS)[number];
-
-const latency = (l: { ms: number; overflow: boolean } | null) => (l ? `${l.overflow ? '>' : '≤'} ${l.ms} ms` : '-');
-
-function StatusBadge({ ok, okLabel = 'OK', badLabel = 'Needs attention' }: { ok: boolean; okLabel?: string; badLabel?: string }) {
-  return ok ? (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden />{okLabel}</span>
-  ) : (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400"><AlertTriangle className="h-3.5 w-3.5" aria-hidden />{badLabel}</span>
-  );
-}
 
 function EngagementBadge({ status }: { status: string }) {
   const good = status === 'ACTIVE' || status === 'NEW';
@@ -112,9 +81,9 @@ export default function SuperAdminAnalyticsPage() {
   const isOperator = hasRole('SUPER_ADMIN');
 
   const [tab, setTab] = useState<Tab>('Overview');
+  const needsAnalytics = tab === 'Overview' || tab === 'Facilities';
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Analytics | null>(null);
-  const [system, setSystem] = useState<SystemReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -133,6 +102,8 @@ export default function SuperAdminAnalyticsPage() {
   const [userRole, setUserRole] = useState('');
   const [userStatus, setUserStatus] = useState('');
   const [userPage, setUserPage] = useState(1);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState('');
   const pageSize = 25;
 
   useEffect(() => {
@@ -142,34 +113,38 @@ export default function SuperAdminAnalyticsPage() {
 
   // One fetch per period change or explicit refresh - no polling.
   useEffect(() => {
-    if (!isOperator) return;
+    if (!isOperator || !needsAnalytics) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
     (async () => {
       setLoading(true);
       setError('');
       try {
         const token = localStorage.getItem('token');
         const headers = { Authorization: `Bearer ${token}` };
-        const [a, s] = await Promise.all([
-          fetch(`${API}/super-admin/analytics?days=${days}`, { headers }).then((r) => r.json()),
-          fetch(`${API}/super-admin/system`, { headers }).then((r) => r.json()),
-        ]);
+        const response = await fetch(`${API}/super-admin/analytics?days=${days}`, { headers, signal: controller.signal });
+        const a = await response.json().catch(() => ({}));
         if (cancelled) return;
-        if (!a.success) throw new Error(a.error || 'Could not load analytics');
+        if (!response.ok || !a.success || !a.analytics) throw new Error(a.error || 'Could not load analytics');
         setData(a.analytics);
-        if (s.success) setSystem(s.system);
       } catch (e: unknown) {
-        if (!cancelled) setError(e instanceof Error ? e.message : 'Could not load analytics');
+        if (!cancelled) setError(controller.signal.aborted ? 'Analytics timed out. Please refresh to try again.' : e instanceof Error ? e.message : 'Could not load analytics');
       } finally {
+        clearTimeout(timeout);
         if (!cancelled) setLoading(false);
       }
     })();
-    return () => { cancelled = true; };
-  }, [isOperator, days, reloadKey]);
+    return () => { cancelled = true; clearTimeout(timeout); controller.abort(); };
+  }, [isOperator, needsAnalytics, days, reloadKey]);
 
   useEffect(() => {
     if (!isOperator || tab !== 'Users') return;
     let cancelled = false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    setUsersLoading(true);
+    setUsersError('');
     const timer = setTimeout(async () => {
       try {
         const token = localStorage.getItem('token');
@@ -177,11 +152,18 @@ export default function SuperAdminAnalyticsPage() {
         if (userSearch.trim()) qs.set('search', userSearch.trim());
         if (userRole) qs.set('role', userRole);
         if (userStatus) qs.set('status', userStatus);
-        const res = await fetch(`${API}/super-admin/users?${qs}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json());
-        if (!cancelled && res.success) setUsers({ rows: res.users, total: res.total });
-      } catch { /* keep the previous rows */ }
+        const response = await fetch(`${API}/super-admin/users?${qs}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
+        const res = await response.json().catch(() => ({}));
+        if (!response.ok || !res.success) throw new Error(res.error || 'Could not load staff. Please refresh to try again.');
+        if (!cancelled) setUsers({ rows: res.users, total: res.total });
+      } catch (cause: unknown) {
+        if (!cancelled) setUsersError(controller.signal.aborted ? 'The staff request timed out. Please refresh to try again.' : cause instanceof Error ? cause.message : 'Could not load staff. Please refresh to try again.');
+      } finally {
+        clearTimeout(timeout);
+        if (!cancelled) setUsersLoading(false);
+      }
     }, 250);
-    return () => { cancelled = true; clearTimeout(timer); };
+    return () => { cancelled = true; clearTimeout(timer); clearTimeout(timeout); controller.abort(); };
   }, [isOperator, tab, userSearch, userRole, userStatus, userPage, reloadKey]);
 
   const facilities = useMemo(() => {
@@ -255,20 +237,20 @@ export default function SuperAdminAnalyticsPage() {
             How Bulamu is being used and how the system is doing. Counts only - no patient or clinical details. Days are East Africa Time.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-xs text-muted-foreground" htmlFor="period">Period</label>
+        {tab !== 'System' && <div className="flex flex-wrap items-center gap-2">
+          {needsAnalytics && <><label className="text-xs text-muted-foreground" htmlFor="period">Period</label>
           <Select id="period" className="w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Period">
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
             <option value={90}>Last 90 days</option>
-          </Select>
-          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
-            <RefreshCw className={`h-4 w-4 mr-1 ${loading ? 'animate-spin' : ''}`} aria-hidden /> Refresh
+          </Select></>}
+          <Button variant="outline" size="sm" onClick={() => setReloadKey((k) => k + 1)} disabled={tab === 'Users' ? usersLoading : loading}>
+            <RefreshCw className={`h-4 w-4 mr-1 ${(tab === 'Users' ? usersLoading : loading) ? 'animate-spin' : ''}`} aria-hidden /> Refresh
           </Button>
-        </div>
+        </div>}
       </header>
 
-      <div role="tablist" aria-label="Analytics sections" className="flex gap-1 border-b">
+      <div role="tablist" aria-label="Analytics sections" className="flex flex-wrap gap-1 border-b">
         {TABS.map((t) => (
           <button
             key={t}
@@ -277,15 +259,15 @@ export default function SuperAdminAnalyticsPage() {
             onClick={() => setTab(t)}
             className={`px-4 py-2 text-sm -mb-px border-b-2 ${tab === t ? 'border-foreground font-medium' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
           >
-            {t}
+            {t === 'System' ? 'System health' : t}
           </button>
         ))}
       </div>
 
-      {error && <Card className="p-4 text-sm text-red-700 dark:text-red-400" role="alert">{error}</Card>}
-      {!data && loading && <p className="text-sm text-muted-foreground">Loading analytics...</p>}
+      {needsAnalytics && error && <Card className="p-4 text-sm text-red-700 dark:text-red-400" role="alert">{error}{data && <p>Showing the last successful analytics snapshot.</p>}</Card>}
+      {needsAnalytics && !data && loading && <p className="text-sm text-muted-foreground">Loading analytics...</p>}
 
-      {data && h && (
+      {needsAnalytics && data && h && (
         <div className={loading ? 'opacity-60 transition-opacity' : 'transition-opacity'} aria-busy={loading}>
           {data.trackingStartedAt && (
             <p className="text-xs text-muted-foreground mb-4">
@@ -429,132 +411,70 @@ export default function SuperAdminAnalyticsPage() {
             </div>
           )}
 
-          {tab === 'Users' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-end gap-2">
-                <Input className="w-56" placeholder="Search name, email or facility" aria-label="Search staff" value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(1); }} />
-                <Select className="w-auto" aria-label="Filter by role" value={userRole} onChange={(e) => { setUserRole(e.target.value); setUserPage(1); }}>
-                  <option value="">All roles</option>
-                  {['ADMIN', 'DOCTOR', 'NURSE', 'PHARMACIST', 'STAFF', 'LAB_TECH', 'RADIOGRAPHER'].map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
-                </Select>
-                <Select className="w-auto" aria-label="Filter by status" value={userStatus} onChange={(e) => { setUserStatus(e.target.value); setUserPage(1); }}>
-                  <option value="">Any status</option>
-                  <option value="active">Active accounts</option>
-                  <option value="inactive">Deactivated</option>
-                </Select>
-                <div className="ml-auto">
-                  <Button variant="outline" size="sm" onClick={() => exportCsv('users')} disabled={exporting === 'users'}>
-                    <Download className="h-4 w-4 mr-1" aria-hidden />{exporting === 'users' ? 'Preparing...' : 'Export (CSV)'}
-                  </Button>
-                </div>
-              </div>
-              <Card className="p-0 overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="text-xs text-muted-foreground border-b">
-                    <tr>
-                      <th className="text-left font-normal p-3">Staff member</th>
-                      <th className="text-left font-normal p-3">Facility</th>
-                      <th className="text-left font-normal p-3">Last seen</th>
-                      <th className="text-left font-normal p-3">Last sign-in</th>
-                      <th className="text-right font-normal p-3">Active days (30)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.rows.map((u) => (
-                      <tr key={u.id} className="border-b last:border-0" data-testid="user-row">
-                        <td className="p-3">
-                          <div className="font-medium">{u.name}{!u.isActive && <span className="ml-2 text-xs text-muted-foreground">(deactivated)</span>}</div>
-                          <div className="text-xs text-muted-foreground">{roleLabel(u.role)} · {u.email}</div>
-                        </td>
-                        <td className="p-3">{u.clinic.name}</td>
-                        <td className="p-3 text-muted-foreground">{timeAgo(u.lastSeenAt)}</td>
-                        <td className="p-3 text-muted-foreground">{timeAgo(u.lastLoginAt)}</td>
-                        <td className="p-3 text-right tabular-nums">{u.activeDaysLast30}</td>
-                      </tr>
-                    ))}
-                    {users.rows.length === 0 && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No staff match.</td></tr>}
-                  </tbody>
-                </table>
-              </Card>
-              <div className="flex items-center justify-between text-sm text-muted-foreground">
-                <span>{formatNumber(users.total)} staff</span>
-                <div className="flex items-center gap-2">
-                  <Button variant="outline" size="sm" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>Previous</Button>
-                  <span>Page {userPage} of {Math.max(1, Math.ceil(users.total / pageSize))}</span>
-                  <Button variant="outline" size="sm" disabled={userPage >= Math.ceil(users.total / pageSize)} onClick={() => setUserPage((p) => p + 1)}>Next</Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {tab === 'System' && (
-            <div className="space-y-6">
-              {!system ? (
-                <p className="text-sm text-muted-foreground">System details are unavailable right now.</p>
-              ) : (
-                <>
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <StatTile label="Database response" value={`${system.database.pingMs} ms`} hint={`${formatBytes(system.database.sizeBytes)} stored`} />
-                    <StatTile label="Server uptime" value={formatUptime(system.runtime.uptimeSeconds)} hint={`Node ${system.server.nodeVersion}${system.server.release ? ` · ${system.server.release}` : ''}`} />
-                    <StatTile label="Memory in use" value={`${system.server.memoryRssMb} MB`} hint={`${system.server.heapUsedMb} MB heap`} />
-                    <StatTile label="Documents stored" value={formatNumber(system.storage.documents)} hint={formatBytes(system.storage.documentBytes)} />
-                  </div>
-
-                  <Card className="p-4 gap-3">
-                    <h3 className="text-sm font-medium">Integrations and configuration</h3>
-                    <ul className="divide-y">
-                      {system.configuration.map((c) => (
-                        <li key={c.key} className="flex items-center justify-between gap-3 py-2 text-sm">
-                          <div><div>{c.label}</div><div className="text-xs text-muted-foreground">{c.hint}</div></div>
-                          <StatusBadge ok={c.ok} okLabel="Configured" badLabel="Not configured" />
-                        </li>
-                      ))}
-                    </ul>
-                    {!!system.storage.missing && (
-                      <p className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-1"><AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden />{formatNumber(system.storage.missing)} document{system.storage.missing === 1 ? ' has' : 's have'} lost {system.storage.missing === 1 ? 'its file' : 'their files'}: uploaded before files were kept permanently. Each shows &quot;upload it again&quot; to its facility and patient.</p>
-                    )}
-                  </Card>
-
-                  {system.mail && <EmailDeliveryCard initial={system.mail} />}
-                  <p className="text-xs text-muted-foreground">
-                    Demos and the sample documents and emails are under <Link href="/super-admin/demos" className="font-medium text-emerald-700 hover:underline dark:text-emerald-400">Demos</Link> in the menu.
-                  </p>
-
-                  <Card className="p-4 gap-3">
-                    <div>
-                      <h3 className="text-sm font-medium">API activity</h3>
-                      <p className="text-xs text-muted-foreground">Measured in server memory since it last started ({formatDateTime(system.runtime.startedAt)}); it resets when the server restarts or sleeps. Response times are upper bounds of the bucket they fall in.</p>
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                      <div><div className="text-xs text-muted-foreground">Requests (last hour)</div><div className="font-semibold tabular-nums">{formatNumber(system.runtime.lastHour.requests)}</div></div>
-                      <div><div className="text-xs text-muted-foreground">Server errors (last hour)</div><div className="font-semibold tabular-nums">{formatNumber(system.runtime.lastHour.serverErrors)} <span className="text-xs font-normal text-muted-foreground">({(system.runtime.lastHour.serverErrorRate * 100).toFixed(1)}%)</span></div></div>
-                      <div><div className="text-xs text-muted-foreground">Typical response (p50 / p95)</div><div className="font-semibold tabular-nums">{latency(system.runtime.lastHour.p50)} / {latency(system.runtime.lastHour.p95)}</div></div>
-                      <div><div className="text-xs text-muted-foreground">Requests since start</div><div className="font-semibold tabular-nums">{formatNumber(system.runtime.sinceStart.requests)}</div></div>
-                    </div>
-                    <TimeSeriesChart
-                      title="Requests per minute (last hour)"
-                      points={system.runtime.lastHour.perMinute.map((m) => ({ date: m.minute, value: m.requests }))}
-                      label={(k) => formatTime(k)}
-                      period="in the last hour"
-                    />
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <BarList title="Busiest endpoints" rows={system.runtime.busiestRoutes.map((r) => ({ label: r.route, value: r.requests }))} empty="No requests recorded yet." />
-                      <BarList title="Slowest endpoints (avg)" format={(n) => `${n} ms`} rows={system.runtime.slowestRoutes.map((r) => ({ label: r.route, value: Math.round(r.avgMs) }))} empty="Not enough requests to judge yet." />
-                      <BarList title="Endpoints with server errors" rows={system.runtime.erroringRoutes.map((r) => ({ label: r.route, value: r.errors }))} empty="No server errors since start." />
-                    </div>
-                  </Card>
-
-                  <Card className="p-4 gap-3">
-                    <h3 className="text-sm font-medium">Database</h3>
-                    <p className="text-xs text-muted-foreground">{system.database.migrationsApplied} migrations applied; latest {system.database.latestMigration ?? '-'}. Totals: {formatNumber(system.database.totals.facilities)} facilities, {formatNumber(system.database.totals.users)} users, {formatNumber(system.database.totals.patients)} patients, {formatNumber(system.database.totals.consultations)} consultations, {formatNumber(system.database.totals.auditEntries)} audit entries.</p>
-                    <BarList title="Largest tables (size)" rows={system.database.largestTables.map((t) => ({ label: t.name, value: t.bytes, note: `~${formatNumber(t.rows)} rows` }))} format={formatBytes} />
-                  </Card>
-                </>
-              )}
-            </div>
-          )}
         </div>
       )}
+
+      {tab === 'Users' && (
+        <div className="space-y-3">
+          {usersError && <Card role="alert" className="p-4 text-sm text-red-700 dark:text-red-400">{usersError}{users.rows.length > 0 && <p>Showing the last successful staff list; it may not match your current filters.</p>}</Card>}
+          {usersLoading && <p role="status" className="text-sm text-muted-foreground">Loading staff...</p>}
+          <div className="flex flex-wrap items-end gap-2">
+            <Input className="w-56" placeholder="Search name, email or facility" aria-label="Search staff" value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(1); }} />
+            <Select className="w-auto" aria-label="Filter by role" value={userRole} onChange={(e) => { setUserRole(e.target.value); setUserPage(1); }}>
+              <option value="">All roles</option>
+              {['ADMIN', 'DOCTOR', 'NURSE', 'PHARMACIST', 'STAFF', 'LAB_TECH', 'RADIOGRAPHER'].map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+            </Select>
+            <Select className="w-auto" aria-label="Filter by status" value={userStatus} onChange={(e) => { setUserStatus(e.target.value); setUserPage(1); }}>
+              <option value="">Any status</option>
+              <option value="active">Active accounts</option>
+              <option value="inactive">Deactivated</option>
+            </Select>
+            <div className="ml-auto">
+              <Button variant="outline" size="sm" onClick={() => exportCsv('users')} disabled={exporting === 'users'}>
+                <Download className="h-4 w-4 mr-1" aria-hidden />{exporting === 'users' ? 'Preparing...' : 'Export (CSV)'}
+              </Button>
+            </div>
+          </div>
+          <Card className="p-0 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted-foreground border-b">
+                <tr>
+                  <th className="text-left font-normal p-3">Staff member</th>
+                  <th className="text-left font-normal p-3">Facility</th>
+                  <th className="text-left font-normal p-3">Last seen</th>
+                  <th className="text-left font-normal p-3">Last sign-in</th>
+                  <th className="text-right font-normal p-3">Active days (30)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.rows.map((u) => (
+                  <tr key={u.id} className="border-b last:border-0" data-testid="user-row">
+                    <td className="p-3">
+                      <div className="font-medium">{u.name}{!u.isActive && <span className="ml-2 text-xs text-muted-foreground">(deactivated)</span>}</div>
+                      <div className="text-xs text-muted-foreground">{roleLabel(u.role)} · {u.email}</div>
+                    </td>
+                    <td className="p-3">{u.clinic.name}</td>
+                    <td className="p-3 text-muted-foreground">{timeAgo(u.lastSeenAt)}</td>
+                    <td className="p-3 text-muted-foreground">{timeAgo(u.lastLoginAt)}</td>
+                    <td className="p-3 text-right tabular-nums">{u.activeDaysLast30}</td>
+                  </tr>
+                ))}
+                {users.rows.length === 0 && !usersLoading && !usersError && <tr><td colSpan={5} className="p-6 text-center text-muted-foreground">No staff match.</td></tr>}
+              </tbody>
+            </table>
+          </Card>
+          <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <span>{formatNumber(users.total)} staff</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>Previous</Button>
+              <span>Page {userPage} of {Math.max(1, Math.ceil(users.total / pageSize))}</span>
+              <Button variant="outline" size="sm" disabled={userPage >= Math.ceil(users.total / pageSize)} onClick={() => setUserPage((p) => p + 1)}>Next</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'System' && <SystemHealthPanel />}
 
       {detailsId && <FacilityDetailsModal clinicId={detailsId} onClose={() => setDetailsId(null)} />}
     </div>

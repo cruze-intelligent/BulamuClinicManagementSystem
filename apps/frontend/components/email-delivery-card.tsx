@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Mail, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -26,6 +26,8 @@ export function EmailDeliveryCard({ initial }: { initial: MailStatus }) {
   const [mail, setMail] = useState(initial);
   const [testing, setTesting] = useState(false);
   const [outcome, setOutcome] = useState<{ sent: boolean; reason?: string; via?: string } | null>(null);
+
+  useEffect(() => { setMail(initial); }, [initial]);
 
   const sendTest = async () => {
     setTesting(true);

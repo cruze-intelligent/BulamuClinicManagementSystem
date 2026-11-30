@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowRightLeft, BarChart3, BedDouble, Bell, Building2, CalendarDays, ClipboardList, CreditCard, Crown, FileCheck2, FileText, FlaskConical, HelpCircle,
   History, Home, MapPinned, MessageSquare, NotebookPen, Package, Pill, Receipt, ScanLine, Stethoscope, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
@@ -10,6 +11,7 @@ export type NavItem = { name: string; path: string; icon: LucideIcon; roles: str
 export const NAV_ITEMS: NavItem[] = [
   { name: 'Facility Management', path: '/super-admin', icon: Crown, roles: ['SUPER_ADMIN'] },
   { name: 'Analytics', path: '/super-admin/analytics', icon: BarChart3, roles: ['SUPER_ADMIN'] },
+  { name: 'System Health', path: '/super-admin/system', icon: Activity, roles: ['SUPER_ADMIN'] },
   { name: 'Finances', path: '/super-admin/finances', icon: Wallet, roles: ['SUPER_ADMIN'] },
   { name: 'Demos', path: '/super-admin/demos', icon: FlaskConical, roles: ['SUPER_ADMIN'] },
   { name: 'Support messages', path: '/super-admin/messages', icon: MessageSquare, roles: ['SUPER_ADMIN'] },

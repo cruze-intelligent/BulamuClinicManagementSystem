@@ -34,6 +34,7 @@ const APP_SHELL = [
   "/invoices/",
   "/finances/",
   "/super-admin/",
+  "/super-admin/system/",
   "/help/",
   "/install/",
   "/offline/",
