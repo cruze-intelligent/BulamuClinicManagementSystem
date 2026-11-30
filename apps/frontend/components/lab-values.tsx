@@ -47,6 +47,7 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
         const flag = flagFor(v.value, v.low, v.high, v.normal);
         const id = `${idPrefix}-${i}`;
         const isMicroscopy = v.name.toLowerCase() === 'microscopy';
+        const hasTextReference = v.normal !== null && v.normal !== undefined && v.low == null && v.high == null;
         const rangeInput = (bound: 'low' | 'high') => {
           const key = rangeKey(v.name, bound);
           const draft = rangeDrafts[key];
@@ -78,8 +79,18 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
               <Input id={id} className="col-span-5 h-8 sm:col-span-3" value={v.value} maxLength={1000} onChange={(e) => set(i, { value: e.target.value })} inputMode={v.normal ? 'text' : 'decimal'} autoComplete="off" />
             )}
             <span className={`col-span-2 text-xs sm:col-span-1 ${flag ? FLAG_STYLE : 'text-slate-400'}`} aria-live="polite">{flag ? FLAG_WORDS[flag] : v.value ? 'Normal' : ''}</span>
-            {v.normal !== null && v.normal !== undefined && v.low == null && v.high == null ? (
-              <span className="col-span-5 pt-1 text-xs text-slate-500 sm:col-span-4 dark:text-slate-400">Normal: {v.normal}</span>
+            {hasTextReference ? (
+              <span className="col-span-5 flex min-w-0 items-center gap-1 sm:col-span-4">
+                <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">Text</span>
+                <Input
+                  aria-label={`${v.name} text reference`}
+                  className="h-8 min-w-0 px-1.5 text-xs"
+                  value={v.normal ?? ''}
+                  maxLength={40}
+                  onChange={(event) => set(i, { normal: event.target.value })}
+                  placeholder="Reference"
+                />
+              </span>
             ) : (
               <span className="col-span-5 flex min-w-0 items-center gap-1 sm:col-span-4">
                 {rangeInput('low')}
@@ -90,7 +101,7 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
           </div>
         );
       })}
-      <p className="text-xs text-slate-500 dark:text-slate-400">Reference ranges are editable for this result. Use a decimal point for fractional limits; use your analyser&apos;s age- and sex-specific interval where it differs. Leave a value empty if it was not measured.</p>
+      <p className="text-xs text-slate-500 dark:text-slate-400">Text references and numeric low/high limits are editable; use a decimal point for fractional limits. Empty low/high boxes mean no default interval is supplied, so enter the interval from your analyser, including age- or sex-specific values where they differ. Leave a result empty if it was not measured.</p>
     </div>
   );
 }
