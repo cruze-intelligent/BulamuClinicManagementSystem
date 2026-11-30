@@ -1252,11 +1252,14 @@ function rememberMyDuties(me: { extraRoles?: string[]; canVerifyLab?: boolean; h
   }
 }
 
-export async function pullSyncUpdates(clinicId: string) {
+export type PullSyncResult =
+  | { ok: true }
+  | { ok: false; reason: 'offline' | 'connection' | 'authorization' | 'server'; status?: number };
+
+export async function pullSyncUpdates(clinicId: string): Promise<PullSyncResult> {
   const apiUrl = getApiUrl();
-  if (!apiUrl || typeof navigator === "undefined" || !navigator.onLine) {
-    return;
-  }
+  if (typeof navigator === "undefined" || !navigator.onLine) return { ok: false, reason: 'offline' };
+  if (!apiUrl) return { ok: false, reason: 'connection' };
 
   const lastSyncedAt = localStorage.getItem(`lastSyncedAt_${clinicId}`) || new Date(0).toISOString();
 
@@ -1266,11 +1269,13 @@ export async function pullSyncUpdates(clinicId: string) {
       headers: getAuthHeaders(),
       signal: AbortSignal.timeout(60_000),
     });
+    if (response.status === 401 || response.status === 403) return { ok: false, reason: 'authorization', status: response.status };
+    if (!response.ok) return { ok: false, reason: 'server', status: response.status };
     const data = await response.json();
     // The server's time, so this device stamps records by the server's clock.
-    if (response.ok) rememberServerTime(data.syncedAt, pulledAt);
+    rememberServerTime(data.syncedAt, pulledAt);
 
-    if (response.ok && data.success) {
+    if (data.success) {
       // The facility's units, and the ones this person works in, for booking and the queue offline.
       if (Array.isArray(data.departments)) rememberDepartments(clinicId, data.departments, data.myDepartmentIds);
       // Other roles and rights the administrator has given this person: shown at once, no new sign-in.
@@ -1283,8 +1288,11 @@ export async function pullSyncUpdates(clinicId: string) {
       if (data.reproductiveHealth?.length) await cacheReproductiveHealth(data.reproductiveHealth);
 
       localStorage.setItem(`lastSyncedAt_${clinicId}`, data.syncedAt || new Date().toISOString());
+      return { ok: true };
     }
+    return { ok: false, reason: 'server', status: response.status };
   } catch (err) {
     console.error("Delta pull failed:", err);
+    return { ok: false, reason: navigator.onLine ? 'connection' : 'offline' };
   }
 }

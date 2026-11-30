@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical, Loader2, Printer, ScanLine, Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { getCurrentClinicId } from '@/lib/local-first';
 import { openPdfWithAuth } from '@/lib/download';
 import { groupResults, imagingItem, labItem, printUrl, type ResultGroup, type ResultItem } from '@/lib/results';
+import { mergeResultRefresh, readResultsCache, resultsCacheKey, writeResultsCache } from '@/lib/results-cache';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -18,8 +19,11 @@ const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString
  */
 export default function ResultsPage() {
   const [items, setItems] = useState<ResultItem[]>([]);
+  const currentItems = useRef(items);
+  currentItems.current = items;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [stale, setStale] = useState(false);
   const [search, setSearch] = useState('');
   // Results left out of a print (all are in, to begin with).
   const [leftOut, setLeftOut] = useState<Set<string>>(new Set());
@@ -27,20 +31,68 @@ export default function ResultsPage() {
 
   const load = useCallback(async () => {
     setError('');
-    const headers = { Authorization: `Bearer ${localStorage.getItem('token')}` };
-    const clinicId = getCurrentClinicId();
+    setLoading(true);
+    let token: string | null = null;
+    let clinicId: string | null = null;
+    let cacheKey: string | null = null;
+    let cached: ReturnType<typeof readResultsCache> = null;
     try {
-      const [lab, imaging] = await Promise.all([
-        fetch(`${API}/lab/clinic/${clinicId}`, { headers }).then((r) => (r.ok ? r.json() : { tests: [] })),
-        // Imaging reports of the last 30 days, for those who see imaging.
-        fetch(`${API}/imaging?status=REPORTED`, { headers }).then((r) => (r.ok ? r.json() : { requests: [] })).catch(() => ({ requests: [] })),
-      ]);
-      setItems([
-        ...(lab.tests ?? []).map(labItem).filter(Boolean) as ResultItem[],
-        ...(imaging.requests ?? []).map(imagingItem).filter(Boolean) as ResultItem[],
-      ]);
+      token = localStorage.getItem('token');
+      clinicId = getCurrentClinicId() ?? null;
+      const userId = (JSON.parse(localStorage.getItem('user') || 'null') as { id?: string } | null)?.id;
+      if (clinicId && userId) {
+        cacheKey = resultsCacheKey(clinicId, userId);
+        cached = readResultsCache(sessionStorage, cacheKey);
+      }
     } catch {
-      setError(navigator.onLine ? 'The results could not be loaded - please try again.' : 'Results load when the connection returns.');
+      // Browser storage may be blocked; the server can still load the list.
+    }
+    if (cached) {
+      setItems(cached.items);
+      setStale(true);
+    }
+    try {
+      if (!clinicId) throw new Error('This session has no facility. Sign in again and retry.');
+      const headers = { Authorization: `Bearer ${token}` };
+      const [labResult, imagingResult] = await Promise.allSettled([
+        fetch(`${API}/lab/clinic/${clinicId}`, { headers, signal: AbortSignal.timeout(20_000) }).then(async (response) => {
+          if (!response.ok) throw new Error(`Lab results refresh failed (${response.status}).`);
+          const data = await response.json();
+          if (!Array.isArray(data.tests)) throw new Error('The server returned an incomplete lab results list.');
+          return data.tests.map(labItem).filter(Boolean) as ResultItem[];
+        }),
+        // Imaging reports of the last 30 days, for those who see imaging.
+        fetch(`${API}/imaging?status=REPORTED`, { headers, signal: AbortSignal.timeout(20_000) }).then(async (response) => {
+          if (!response.ok) throw new Error(`Imaging reports refresh failed (${response.status}).`);
+          const data = await response.json();
+          if (!Array.isArray(data.requests)) throw new Error('The server returned an incomplete imaging reports list.');
+          return data.requests.map(imagingItem).filter(Boolean) as ResultItem[];
+        }),
+      ]);
+      const priorItems = cached?.items ?? currentItems.current;
+      const merged = mergeResultRefresh(
+        labResult.status === 'fulfilled' ? labResult.value : null,
+        imagingResult.status === 'fulfilled' ? imagingResult.value : null,
+        priorItems,
+      );
+      const next = merged.items;
+      setItems(next);
+      setStale(merged.failedKinds.length > 0);
+      if (merged.failedKinds.length) {
+        const failedSources = merged.failedKinds.map((kind) => kind === 'lab' ? 'lab results' : 'imaging reports');
+        const saved = cached ? ` Showing the last saved ${failedSources.join(' and ')} from this tab.` : ' Unavailable results have not been cleared.';
+        setError(`Could not refresh ${failedSources.join(' and ')}.${saved} Retry when the connection is available.`);
+        console.warn('Results refresh failed:', labResult.status === 'rejected' ? labResult.reason : imagingResult.status === 'rejected' ? imagingResult.reason : 'unknown error');
+      } else {
+        try { if (cacheKey) writeResultsCache(sessionStorage, cacheKey, next); } catch { /* The refreshed results still display without a local cache. */ }
+      }
+    } catch (loadError) {
+      setStale(!!cached);
+      const why = navigator.onLine ? 'The results could not be refreshed.' : 'This device is offline.';
+      setError(cached
+        ? `${why} Showing the last results loaded on this tab from ${new Date(cached.cachedAt).toLocaleString()}. Retry when the connection is available.`
+        : `${why} Your results have not been cleared. Retry when the connection is available.`);
+      console.warn('Results refresh failed:', loadError);
     } finally {
       setLoading(false);
     }
@@ -86,11 +138,13 @@ export default function ResultsPage() {
         </div>
 
         {error && <p role="alert" className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{error}</p>}
+        {error && <Button className="mt-2" size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? 'Refreshing…' : 'Retry results'}</Button>}
+        {stale && !error && <p role="status" className="mt-3 text-xs text-amber-700 dark:text-amber-300">Showing the last results loaded on this tab while checking for updates.</p>}
 
         <div className="mt-5 space-y-3">
-          {loading ? (
+          {loading && items.length === 0 ? (
             <p className="text-sm text-slate-500"><Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />Loading results...</p>
-          ) : groups.length === 0 ? (
+          ) : groups.length === 0 && error ? null : groups.length === 0 ? (
             <Card className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
               {search ? 'No results for that name.' : 'No results yet. They appear here as the lab enters them and imaging reports are written.'}
             </Card>

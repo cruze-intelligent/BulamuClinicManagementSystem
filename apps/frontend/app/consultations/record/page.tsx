@@ -354,7 +354,7 @@ function RecordConsultationForm() {
         <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
           {patientLine ? `Patient: ${patientLine}` : 'Record a visit'}
         </p>
-        <DraftNote className="mb-4" savedAt={draft.savedAt} restoredAt={draft.restoredAt} onDiscard={() => { draft.discard(); window.location.reload(); }} />
+        <DraftNote className="mb-4" savedAt={draft.savedAt} restoredAt={draft.restoredAt} storageIssue={draft.storageIssue} onDiscard={() => { draft.discard(); window.location.reload(); }} />
         {continueId && continueMissing && !continuing && (
           <p role="status" className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             This visit has not reached this device yet. It appears here once Bulamu has synced - keep the page open, or come back from the Consultations page.

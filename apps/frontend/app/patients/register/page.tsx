@@ -141,7 +141,7 @@ function NewPatientForm() {
       <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">Works without internet - saved on this device and sent when you're back online</p>
 
       <Card className="p-6">
-        <DraftNote className="mb-3" savedAt={draft.savedAt} restoredAt={draft.restoredAt} onDiscard={() => { draft.discard(); window.location.reload(); }} />
+        <DraftNote className="mb-3" savedAt={draft.savedAt} restoredAt={draft.restoredAt} storageIssue={draft.storageIssue} onDiscard={() => { draft.discard(); window.location.reload(); }} />
         <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <Label htmlFor="name">Patient Full Name</Label>

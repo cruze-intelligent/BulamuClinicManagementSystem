@@ -1,3 +1,5 @@
+import { notifyUserWarning } from './user-warnings';
+
 /**
  * Opens a document Bulamu printed (a medical form, results, a discharge
  * summary...) for reading and printing. Documents are fetched with the
@@ -61,12 +63,13 @@ function showInTab(tab: Window, blob: Blob, fileName: string, isPdf: boolean) {
   html, body { margin: 0; height: 100%; background: #e2e8f0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
   header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #0f766e; color: #fff; }
   header h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header #print-status { max-width: 32vw; margin: 0; font-size: 12px; }
   header button, header a { font: inherit; font-size: 14px; font-weight: 600; color: #0f766e; background: #fff; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; text-decoration: none; }
   main { position: absolute; inset: 46px 0 0 0; display: flex; justify-content: center; overflow: auto; }
   iframe { width: 100%; height: 100%; border: 0; background: #fff; }
   img { max-width: 100%; margin: 16px auto; box-shadow: 0 1px 6px rgba(0,0,0,.2); background: #fff; }
   @media print { html, body { height: auto; background: #fff; } header { display: none; } main { position: static; inset: auto; display: block; overflow: visible; height: 100%; } img { max-width: 100%; margin: 0; box-shadow: none; } }
-</style></head><body><header><h1></h1><button type="button" id="print">Print</button><a id="download">Download</a></header><main></main></body></html>`);
+</style></head><body><header><h1></h1><p id="print-status" role="status"></p><button type="button" id="print">Print</button><a id="download">Download</a></header><main></main></body></html>`);
   doc.close();
   // A copy of the document that belongs to this tab: it lasts as long as the tab is open.
   const own = new (tab as unknown as typeof globalThis).Blob([blob], { type: blob.type });
@@ -79,15 +82,23 @@ function showInTab(tab: Window, blob: Blob, fileName: string, isPdf: boolean) {
   if (isPdf) {
     const frame = doc.createElement('iframe');
     frame.title = title;
-    frame.src = url;
-    main.appendChild(frame);
     const printButton = doc.getElementById('print') as HTMLButtonElement;
+    const printStatus = doc.getElementById('print-status')!;
     printButton.disabled = true;
+    const loadTimer = tab.setTimeout(() => {
+      printButton.disabled = false;
+      printButton.textContent = 'Try Print';
+      printStatus.textContent = 'The preview is taking longer than usual. If it stays blank, use Download.';
+    }, 12_000);
     printButton.textContent = 'Loading PDF…';
     frame.addEventListener('load', () => {
+      tab.clearTimeout(loadTimer);
       printButton.disabled = false;
       printButton.textContent = 'Print';
+      printStatus.textContent = '';
     }, { once: true });
+    main.appendChild(frame);
+    frame.src = url;
     printButton.addEventListener('click', () => {
       try {
         frame.contentWindow?.focus();
@@ -118,7 +129,7 @@ export async function openDocument(url: string, token: string | null, fallbackNa
       tab.document.body.style.cssText = 'font-family: system-ui, sans-serif; padding: 24px; color: #334155';
       tab.document.body.textContent = 'Opening the document...';
     }
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(45_000) });
     if (!res.ok) throw await failure(res, 'The document could not be opened. Please try again.');
     const blob = await res.blob();
     const fileName = fileNameFrom(res.headers.get('Content-Disposition')) ?? fallbackName;
@@ -127,11 +138,24 @@ export async function openDocument(url: string, token: string | null, fallbackNa
     if (!tab || !VIEWABLE.test(blob.type || (isPdf ? 'application/pdf' : '')) || (isPdf && !pdfShown)) {
       tab?.close();
       saveFile(blob, fileName);
+      notifyUserWarning(tab
+        ? isPdf ? 'This browser cannot preview PDFs here, so the file was downloaded. Open Downloads and print it from there.' : 'This file cannot be previewed here, so it was downloaded. Open Downloads to view or print it.'
+        : 'The print window was blocked or unavailable, so the file was downloaded. Open Downloads to print it; allow pop-ups from Bulamu to preview documents here.');
       return;
     }
     showInTab(tab, blob, fileName, isPdf);
   } catch (error) {
     tab?.close();
+    const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
+    const message = timedOut
+      ? 'Opening the document timed out. Check your connection and try again; if this continues, the server may be slow.'
+      : !navigator.onLine
+        ? 'This device is offline, so the document could not be loaded. Reconnect and try again.'
+        : error instanceof TypeError
+          ? 'The document could not reach Bulamu. Check Wi-Fi/mobile data or VPN; the server may also be unavailable. Try again.'
+          : error instanceof Error ? error.message : 'The document could not be opened. Try again.';
+    notifyUserWarning(message);
+    if (timedOut || !navigator.onLine || error instanceof TypeError) throw new Error(message);
     throw error;
   }
 }

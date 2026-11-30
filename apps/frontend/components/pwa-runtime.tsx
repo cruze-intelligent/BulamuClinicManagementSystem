@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, CircleAlert, Download, RefreshCw, TriangleAlert, Wifi, WifiOff } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Download, RefreshCw, TriangleAlert, Wifi, WifiOff, X } from 'lucide-react';
 import {
   countPendingMutations,
   flushSyncQueue,
@@ -13,6 +13,7 @@ import {
 } from '@/lib/local-first';
 import { isLapsed, readSubscription, SUBSCRIPTION_CHANGE_EVENT } from '@/lib/subscription-state';
 import { getInstallPrompt, INSTALL_PROMPT_EVENT, promptInstall, setInstallPrompt, type BeforeInstallPromptEvent } from '@/lib/install-prompt';
+import { USER_WARNING_EVENT } from '@/lib/user-warnings';
 
 
 // The platform administrator records nothing on the device, so there is
@@ -31,7 +32,7 @@ function isPlatformAdmin() {
 const BACKGROUND_SYNC_MS = 2 * 60_000;
 
 export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
-  const [online, setOnline] = useState(true);
+  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [pending, setPending] = useState(0);
   // Saved here but refused by the server - listed on Sync activity to enter again.
   const [notSaved, setNotSaved] = useState(0);
@@ -39,10 +40,18 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   const [installPrompt, setInstallPromptState] = useState<BeforeInstallPromptEvent | null>(null);
   // The facility's subscription has ended: queued saves can't go up until it renews.
   const [lapsed, setLapsed] = useState(false);
+  const [apiWarning, setApiWarning] = useState<string | null>(null);
+  const [localDataWarning, setLocalDataWarning] = useState(false);
+  const [browserStorageWarning, setBrowserStorageWarning] = useState(false);
+  const [userWarning, setUserWarning] = useState<string | null>(null);
+  const [syncSlow, setSyncSlow] = useState(false);
   const syncInFlight = useRef(false);
 
   const refreshPending = useCallback(() => {
-    countPendingMutations().then(setPending).catch(console.error);
+    countPendingMutations().then((count) => { setPending(count); setLocalDataWarning(false); }).catch((error) => {
+      console.error('Local offline data could not be read:', error);
+      setLocalDataWarning(true);
+    });
     setNotSaved(listRejectedChanges().length);
   }, []);
 
@@ -50,12 +59,34 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
     if (isPlatformAdmin() || syncInFlight.current) return;
     syncInFlight.current = true;
     if (!quiet) setSyncing(true);
+    let pushError: unknown = null;
     try {
       await flushSyncQueue();
-      const clinicId = getCurrentClinicId();
-      if (clinicId) await pullSyncUpdates(clinicId);
     } catch (error) {
-      console.error('Manual sync failed:', error);
+      pushError = error;
+      console.error('Offline changes could not be sent:', error);
+    }
+    try {
+      const clinicId = getCurrentClinicId();
+      const pulled = clinicId ? await pullSyncUpdates(clinicId) : { ok: false as const, reason: 'authorization' as const };
+      if (!pulled.ok) {
+        if (pulled.reason === 'authorization') {
+          setApiWarning('Bulamu could not verify this sign-in. Refresh the page and sign in again. Unsynced work remains on this device.');
+        } else if (pulled.reason === 'server') {
+          setApiWarning(`Bulamu returned an error${pulled.status ? ` (${pulled.status})` : ''}. Your device may still be able to work locally; retry sync and report it if this continues.`);
+        } else if (pulled.reason === 'connection') {
+          setApiWarning('This device could not reach Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Unsynced work remains on this device.');
+        } else {
+          setApiWarning(null);
+        }
+      } else if (pushError && !isLapsed(readSubscription())) {
+        setApiWarning('Bulamu could not send some saved changes. They remain pending on this device; check Wi-Fi/mobile data or VPN, and retry sync. The service may also be temporarily unavailable.');
+      } else {
+        setApiWarning(null);
+      }
+    } catch (error) {
+      console.error('Sync status could not be checked:', error);
+      setApiWarning('This device could not confirm its connection to Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Retry sync.');
     } finally {
       syncInFlight.current = false;
       setSyncing(false);
@@ -75,6 +106,25 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   useEffect(() => {
     setOnline(navigator.onLine);
 
+    try {
+      const probe = `bulamu-storage-check-${Date.now()}`;
+      localStorage.setItem(probe, '1');
+      localStorage.removeItem(probe);
+      setBrowserStorageWarning(false);
+    } catch {
+      setBrowserStorageWarning(true);
+    }
+
+    let warningTimer: ReturnType<typeof setTimeout> | null = null;
+    const onUserWarning = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail;
+      if (typeof message !== 'string' || !message.trim()) return;
+      setUserWarning(message);
+      if (warningTimer) clearTimeout(warningTimer);
+      warningTimer = setTimeout(() => setUserWarning(null), 20_000);
+    };
+    window.addEventListener(USER_WARNING_EVENT, onUserWarning);
+
     if ('serviceWorker' in navigator) {
       // A new address per build, and no HTTP caching, so each deploy's worker
       // reaches devices even though the CDN caches scripts for a week.
@@ -87,7 +137,7 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
       const isOnline = navigator.onLine;
       setOnline(isOnline);
       refreshPending();
-      if (!isOnline) return;
+      if (!isOnline) { setApiWarning(null); return; }
       await syncData();
     };
 
@@ -126,82 +176,114 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
 
     return () => {
       window.clearInterval(background);
+      if (warningTimer) clearTimeout(warningTimer);
       unsubscribe();
       window.removeEventListener(SUBSCRIPTION_CHANGE_EVENT, subscriptionChanged);
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', sync);
       window.removeEventListener('beforeinstallprompt', beforeInstallPrompt);
       window.removeEventListener(INSTALL_PROMPT_EVENT, installPromptChanged);
+      window.removeEventListener(USER_WARNING_EVENT, onUserWarning);
     };
   }, [refreshPending, syncData]);
+
+  useEffect(() => {
+    if (!syncing) { setSyncSlow(false); return; }
+    const timer = window.setTimeout(() => setSyncSlow(true), 8_000);
+    return () => window.clearTimeout(timer);
+  }, [syncing]);
 
   const label = !online
     ? 'Offline'
     : syncing
       ? 'Syncing'
+      : apiWarning
+        ? 'Connection issue'
       : pending > 0
         ? lapsed ? `${pending} not sent` : `${pending} pending`
         : 'Synced';
   const blockedTitle = `${pending} saved change${pending === 1 ? '' : 's'} on this device can't be sent because your facility's subscription has ended. They are kept here and sent as soon as it is renewed - don't clear this browser's data.`;
+  const hideSyncStatus = isPlatformAdmin();
+  const showStatusWidget = showWidget && (!hideSyncStatus || !!installPrompt);
+  const warnings = [
+    userWarning ? { key: 'user', text: userWarning, close: () => setUserWarning(null) } : null,
+    !online ? { key: 'offline', text: 'This device is offline. Check Wi-Fi or mobile data. Keep this browser open until the sync indicator confirms saved work has been sent.' } : null,
+    browserStorageWarning ? { key: 'browser-storage', text: 'This browser is blocking or has filled its local storage. Drafts and offline lists may not be kept; free browser/device space, allow storage for this site, and copy important work before refreshing.' } : null,
+    localDataWarning ? { key: 'local-data', text: 'Bulamu could not read this device’s offline database. Browser storage may be blocked or damaged; do not clear site data, and contact support before continuing offline.' } : null,
+    apiWarning ? { key: 'api', text: apiWarning, retry: handleManualSync } : null,
+    syncSlow && !apiWarning ? { key: 'slow-sync', text: 'The connection is taking longer than usual. You can keep working; saved changes remain pending until sync finishes.' } : null,
+  ].filter((warning): warning is NonNullable<typeof warning> => !!warning);
 
   // Service worker registration and the install prompt listener above always
   // run so offline caching and installability work from a visitor's first
   // visit - only the floating status widget itself is skipped on pages
   // (marketing, legal, auth) where sync status isn't meaningful and would
   // otherwise sit on top of page content like the footer contact icons.
-  if (!showWidget) return null;
-  const hideSyncStatus = isPlatformAdmin();
-  if (hideSyncStatus && !installPrompt) return null;
-
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center justify-end gap-2">
-      {installPrompt && (
-        <button
-          type="button"
-          onClick={handleInstall}
-          className="flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-md transition-colors hover:bg-slate-50"
-        >
-          <Download className="size-4" aria-hidden="true" />
-          Install app
-        </button>
+    <>
+      {warnings.length > 0 && (
+        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-16 z-[55] flex flex-col items-center gap-2 px-3">
+          {warnings.map((warning) => (
+            <div key={warning.key} role="alert" className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-lg dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+              <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 flex-1">{warning.text}</p>
+              {'retry' in warning && warning.retry && <button type="button" className="rounded bg-amber-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800 dark:bg-amber-100 dark:text-amber-950" onClick={warning.retry}>Retry sync</button>}
+              {'close' in warning && warning.close && <button type="button" aria-label="Dismiss warning" className="rounded p-1 hover:bg-amber-100 dark:hover:bg-amber-900" onClick={warning.close}><X className="size-4" aria-hidden="true" /></button>}
+            </div>
+          ))}
+        </div>
       )}
-      {!hideSyncStatus && notSaved > 0 && (
-        <Link
-          href="/sync-activity"
-          title="Changes saved on this device that Bulamu could not accept - see which, and enter them again"
-          className="flex min-h-10 items-center gap-2 rounded-md border border-red-300 bg-red-50 px-3.5 py-2 text-sm font-medium text-red-900 shadow-md hover:bg-red-100"
-        >
-          <TriangleAlert className="size-4 text-red-600" aria-hidden="true" />
-          {notSaved} not saved
-        </Link>
+      {showStatusWidget && (
+        <div className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center justify-end gap-2">
+          {installPrompt && (
+            <button
+              type="button"
+              onClick={handleInstall}
+              className="flex min-h-10 items-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800 shadow-md transition-colors hover:bg-slate-50"
+            >
+              <Download className="size-4" aria-hidden="true" />
+              Install app
+            </button>
+          )}
+          {!hideSyncStatus && notSaved > 0 && (
+            <Link
+              href="/sync-activity"
+              title="Changes saved on this device that Bulamu could not accept - see which, and enter them again"
+              className="flex min-h-10 items-center gap-2 rounded-md border border-red-300 bg-red-50 px-3.5 py-2 text-sm font-medium text-red-900 shadow-md hover:bg-red-100"
+            >
+              <TriangleAlert className="size-4 text-red-600" aria-hidden="true" />
+              {notSaved} not saved
+            </Link>
+          )}
+          {!hideSyncStatus && (<button
+            type="button"
+            onClick={handleManualSync}
+            title={lapsed && pending > 0 ? blockedTitle : apiWarning || (online ? 'Send waiting changes now' : 'Working offline - changes are saved on this device')}
+            className={`flex min-h-10 items-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium shadow-md transition-colors ${
+              !online
+                ? 'border-amber-300 bg-amber-50 text-amber-900'
+                : apiWarning || lapsed && pending > 0
+                  ? 'border-red-300 bg-red-50 text-red-900'
+                  : pending > 0
+                    ? 'border-blue-300 bg-blue-50 text-blue-900'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+            }`}
+          >
+            {!online ? (
+              <WifiOff className="size-4 text-amber-600" aria-hidden="true" />
+            ) : apiWarning || lapsed && pending > 0 ? (
+              <CircleAlert className="size-4 text-red-600" aria-hidden="true" />
+            ) : syncing ? (
+              <RefreshCw className="size-4 animate-spin text-blue-600" aria-hidden="true" />
+            ) : pending > 0 ? (
+              <Wifi className="size-4 text-blue-600" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+            )}
+            <span>{label}</span>
+          </button>)}
+        </div>
       )}
-      {!hideSyncStatus && (<button
-        type="button"
-        onClick={handleManualSync}
-        title={lapsed && pending > 0 ? blockedTitle : online ? 'Send waiting changes now' : 'Working offline - changes are saved on this device'}
-        className={`flex min-h-10 items-center gap-2 rounded-md border px-3.5 py-2 text-sm font-medium shadow-md transition-colors ${
-          !online
-            ? 'border-amber-300 bg-amber-50 text-amber-900'
-            : lapsed && pending > 0
-              ? 'border-red-300 bg-red-50 text-red-900'
-            : pending > 0
-              ? 'border-blue-300 bg-blue-50 text-blue-900'
-              : 'border-emerald-300 bg-emerald-50 text-emerald-900'
-        }`}
-      >
-        {!online ? (
-          <WifiOff className="size-4 text-amber-600" aria-hidden="true" />
-        ) : lapsed && pending > 0 ? (
-          <CircleAlert className="size-4 text-red-600" aria-hidden="true" />
-        ) : syncing ? (
-          <RefreshCw className="size-4 animate-spin text-blue-600" aria-hidden="true" />
-        ) : pending > 0 ? (
-          <Wifi className="size-4 text-blue-600" aria-hidden="true" />
-        ) : (
-          <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
-        )}
-        <span>{label}</span>
-      </button>)}
-    </div>
+    </>
   );
 }

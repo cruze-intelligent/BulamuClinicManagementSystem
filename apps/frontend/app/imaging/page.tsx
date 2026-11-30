@@ -236,7 +236,7 @@ function RequestCard({ request: r, canReport, onDone }: { request: ImagingReques
             <Button type="submit" size="sm" disabled={busy}>{busy ? 'Saving...' : 'Save report'}</Button>
             <Button type="button" size="sm" variant="outline" onClick={() => setPanel(null)}>Close</Button>
           </div>
-          <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} onDiscard={() => { draft.discard(); setFindings(r.findings ?? ''); setImpression(r.impression ?? ''); }} />
+          <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} storageIssue={draft.storageIssue} onDiscard={() => { draft.discard(); setFindings(r.findings ?? ''); setImpression(r.impression ?? ''); }} />
         </form>
       )}
 

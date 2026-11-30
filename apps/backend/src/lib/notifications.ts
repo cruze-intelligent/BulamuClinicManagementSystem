@@ -700,7 +700,7 @@ export async function notifyImagingRequested(
 
 /** The requester hears that the report is written. */
 export async function notifyImagingReported(
-  input: { clinicId: string; patientName: string; examination: string; requestedByUserId: string | null; reportedByUserId: string; visit?: { id: string; patientId: string } | null },
+  input: { clinicId: string; patientName: string; examination: string; requestedByUserId: string | null; reportedByUserId: string; visit?: { id: string; patientId: string } | null; admissionId?: string | null },
   log?: Logger
 ): Promise<void> {
   if (!input.requestedByUserId || input.requestedByUserId === input.reportedByUserId) return;
@@ -708,10 +708,12 @@ export async function notifyImagingReported(
     type: 'IMAGING_REPORTED',
     clinicId: input.clinicId,
     title: `Imaging report ready: ${input.examination}`,
-    body: input.visit
-      ? `The ${input.examination} report for ${input.patientName} is ready. Open the visit to read it and finish the diagnosis and prescription.`
-      : `The ${input.examination} report for ${input.patientName} is ready on the Imaging page and in the patient's clinical summary.`,
-    link: input.visit ? continueVisitLink(input.visit) : '/imaging?status=REPORTED',
+    body: input.admissionId
+      ? `The ${input.examination} report for ${input.patientName} is ready on the inpatient chart.`
+      : input.visit
+        ? `The ${input.examination} report for ${input.patientName} is ready. Open the visit to read it and finish the diagnosis and prescription.`
+        : `The ${input.examination} report for ${input.patientName} is ready on the Imaging page and in the patient's clinical summary.`,
+    link: input.admissionId ? `/wards/admission?id=${encodeURIComponent(input.admissionId)}` : input.visit ? continueVisitLink(input.visit) : '/imaging?status=REPORTED',
     emailSummary: 'The report of imaging you requested has been written. Sign in to Bulamu to read it.',
     userIds: [input.requestedByUserId],
     log,

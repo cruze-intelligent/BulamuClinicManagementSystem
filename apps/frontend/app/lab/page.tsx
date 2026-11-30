@@ -409,7 +409,7 @@ function LabTestCard({
             <Button type="submit" size="sm" disabled={busy}>{busy ? 'Saving...' : mode === 'amend' ? 'Save amendment' : 'Save result'}</Button>
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => { draft.discard(); setMode('view'); setResults(test.results || ''); setValues(startValues()); setComment(test.comment ?? ''); setReason(''); setError(''); }}>Cancel</Button>
           </div>
-          <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} onDiscard={() => { draft.discard(); setMode('view'); setResults(test.results || ''); setValues(startValues()); setComment(test.comment ?? ''); setReason(''); }} />
+          <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} storageIssue={draft.storageIssue} onDiscard={() => { draft.discard(); setMode('view'); setResults(test.results || ''); setValues(startValues()); setComment(test.comment ?? ''); setReason(''); }} />
         </form>
       )}
       {error && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{error}</p>}

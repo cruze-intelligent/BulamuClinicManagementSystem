@@ -39,7 +39,7 @@ describe('wards and admissions', () => {
     await app?.close();
   });
 
-  async function staff(clinicId: string, role: 'ADMIN' | 'DOCTOR' | 'NURSE' | 'STAFF' | 'PHARMACIST', name?: string) {
+  async function staff(clinicId: string, role: 'ADMIN' | 'DOCTOR' | 'NURSE' | 'STAFF' | 'PHARMACIST' | 'RADIOGRAPHER', name?: string) {
     const { user, password } = await seedUser({ clinicId, role, name });
     return { id: user.id, token: (await loginAs(app, user.email, password)).token };
   }
@@ -254,6 +254,33 @@ describe('wards and admissions', () => {
     expect(chart.notes.some((entry: any) => entry.kind === 'WARD_ROUND' && entry.note.includes(`Lab test requested: ${price.name}`))).toBe(true);
     const worklist = await app.inject({ method: 'GET', url: `/lab/clinic/${clinic.id}`, headers: authHeader(doctor.token) });
     expect(worklist.json().tests.some((test: any) => test.id === requested.json().test.id)).toBe(true);
+  });
+
+  it('requests priced inpatient imaging to the imaging worklist, bills it, and shows the report in the admission chart', async () => {
+    const { clinic, doctor, nurse, ward, patient } = await setup();
+    const radiographer = await staff(clinic.id, 'RADIOGRAPHER', 'Auma Radiographer');
+    const admissionId = (await admit(nurse.token, { patientId: patient.id, wardId: ward.id, reason: 'Persistent abdominal pain' })).json().admission.id;
+    const price = await prisma.servicePrice.create({ data: { clinicId: clinic.id, kind: 'IMAGING', name: 'Abdominal ultrasound', price: 35000 } });
+    const options = await app.inject({ method: 'GET', url: `/admissions/${admissionId}/imaging-options`, headers: authHeader(doctor.token) });
+    expect(options.json().examinations).toContainEqual({ id: price.id, name: price.name, price: price.price });
+    expect((await app.inject({ method: 'POST', url: `/admissions/${admissionId}/imaging`, headers: authHeader(nurse.token), payload: { servicePriceId: price.id, modality: 'ULTRASOUND' } })).statusCode).toBe(403);
+
+    const requested = await app.inject({ method: 'POST', url: `/admissions/${admissionId}/imaging`, headers: authHeader(doctor.token), payload: { servicePriceId: price.id, modality: 'ULTRASOUND', clinicalInfo: 'Right upper quadrant pain', urgent: true } });
+    expect(requested.statusCode, requested.body).toBe(200);
+    expect(requested.json()).toMatchObject({ request: { admissionId, patientId: patient.id, examination: price.name, modality: 'ULTRASOUND', status: 'REQUESTED', urgent: true }, price: price.price });
+    const requestId = requested.json().request.id;
+    const invoiceItem = await prisma.invoiceItem.findUnique({ where: { imagingRequestId: requestId } });
+    expect(invoiceItem).toMatchObject({ kind: 'IMAGING', description: price.name, unitPrice: price.price, amount: price.price, admissionId });
+
+    const worklist = await app.inject({ method: 'GET', url: '/imaging', headers: authHeader(radiographer.token) });
+    expect(worklist.json().requests).toContainEqual(expect.objectContaining({ id: requestId, admissionId, examination: price.name, urgent: true }));
+    expect((await app.inject({ method: 'PATCH', url: `/imaging/${requestId}/report`, headers: authHeader(radiographer.token), payload: { findings: 'Gallstones are seen.', impression: 'Cholelithiasis.' } })).statusCode).toBe(200);
+
+    const chart = (await app.inject({ method: 'GET', url: `/admissions/${admissionId}`, headers: authHeader(nurse.token) })).json().admission;
+    expect(chart.imagingRequests).toContainEqual(expect.objectContaining({ id: requestId, status: 'REPORTED', findings: 'Gallstones are seen.', impression: 'Cholelithiasis.' }));
+    expect(chart.notes.some((entry: any) => entry.kind === 'WARD_ROUND' && entry.note.includes(`Imaging requested: ${price.name}`))).toBe(true);
+    expect(chart.notes.some((entry: any) => entry.kind === 'WARD_ROUND' && entry.note.includes('Imaging report received: Abdominal ultrasound'))).toBe(true);
+    expect((await prisma.notification.findFirst({ where: { userId: doctor.id, type: 'IMAGING_REPORTED' } }))?.link).toBe(`/wards/admission?id=${admissionId}`);
   });
 
   it('keeps inpatient medication orders separate from dispensing and records each nursing treatment safely', async () => {

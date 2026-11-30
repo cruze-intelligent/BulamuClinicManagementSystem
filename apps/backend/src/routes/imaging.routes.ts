@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { Role } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { assertClinicMatch, getAuthUser } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/rbac.middleware';
@@ -25,6 +26,7 @@ const view = (r: Row) => ({
   requestedBy: r.requestedBy,
   requestedAt: r.createdAt,
   consultationId: r.consultationId,
+  admissionId: r.admissionId,
   unit: r.department,
   findings: r.findings,
   impression: r.impression,
@@ -111,17 +113,26 @@ export async function imagingRoutes(fastify: FastifyInstance) {
     if (!assertClinicMatch(request, reply, existing.clinicId)) return;
     if (existing.status === 'CANCELLED') return reply.status(409).send({ error: 'This request was cancelled' });
     try {
-      const updated = await prisma.imagingRequest.update({
-        where: { id },
-        data: { ...parsed, status: 'REPORTED', reportedBy: await nameOf(authUser.userId), reportedByUserId: authUser.userId, reportedAt: new Date() },
-        include: VIEW,
+      const updated = await prisma.$transaction(async (tx) => {
+        const report = await tx.imagingRequest.update({
+          where: { id },
+          data: { ...parsed, status: 'REPORTED', reportedBy: await nameOf(authUser.userId), reportedByUserId: authUser.userId, reportedAt: new Date() },
+          include: VIEW,
+        });
+        if (existing.admissionId && existing.status !== 'REPORTED') {
+          await tx.admissionNote.create({ data: {
+            admissionId: existing.admissionId, authorUserId: authUser.userId, authorRole: authUser.role as Role, kind: 'WARD_ROUND',
+            note: `Imaging report received: ${existing.examination}. Findings: ${parsed.findings} Impression: ${parsed.impression}`,
+          } });
+        }
+        return report;
       });
       await recordAudit({ entity: 'ImagingRequest', recordId: id, clinicId: existing.clinicId, action: 'UPDATE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { report: existing.status === 'REPORTED' ? 'corrected' : 'written' } });
       if (existing.status !== 'REPORTED') {
         const visit = existing.consultationId
           ? await prisma.consultation.findFirst({ where: { id: existing.consultationId, awaitingResults: true, deletedAt: null }, select: { id: true, patientId: true } })
           : null;
-        await notifyImagingReported({ clinicId: existing.clinicId, patientName: existing.patient.name, examination: existing.examination, requestedByUserId: existing.requestedByUserId, reportedByUserId: authUser.userId, visit }, (m) => fastify.log.warn(m));
+        await notifyImagingReported({ clinicId: existing.clinicId, patientName: existing.patient.name, examination: existing.examination, requestedByUserId: existing.requestedByUserId, reportedByUserId: authUser.userId, visit, admissionId: existing.admissionId }, (m) => fastify.log.warn(m));
       }
       return { success: true, request: view(updated) };
     } catch (error: any) {

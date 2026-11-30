@@ -114,6 +114,7 @@ export function useDraft<T>(options: {
   const { form, id, value, isEmpty, onRestore, ready = true, label, path } = options;
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [restoredAt, setRestoredAt] = useState<string | null>(null);
+  const [storageIssue, setStorageIssue] = useState(false);
   // The record whose draft has been looked for: nothing is saved over a draft before it is restored.
   const checked = useRef<string | null>(null);
   // The draft write waiting for typing to pause - cancelled when the form is saved.
@@ -132,23 +133,41 @@ export function useDraft<T>(options: {
       restore.current(stored.value);
       setRestoredAt(stored.savedAt);
       setSavedAt(stored.savedAt);
+      setStorageIssue(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, id, ready]);
 
   useEffect(() => {
     if (!id || checked.current !== id) return;
+    const flushPending = () => {
+      if (!pending.current) return;
+      clearTimeout(pending.current);
+      pending.current = null;
+      const current = JSON.parse(serialized) as T;
+      if (isEmpty(current)) clearDraft(form, id);
+      else writeDraft(form, id, current, { label, path });
+    };
+    // A refresh or tab close can happen before the 700ms debounce fires. Flush
+    // that last edit while this document is still allowed to write localStorage.
+    window.addEventListener('pagehide', flushPending);
+    window.addEventListener('beforeunload', flushPending);
     pending.current = setTimeout(() => {
       pending.current = null;
       const current = JSON.parse(serialized) as T;
       if (isEmpty(current)) {
         clearDraft(form, id);
         setSavedAt(null);
+        setStorageIssue(false);
       } else {
-        setSavedAt(writeDraft(form, id, current, { label, path }));
+        const at = writeDraft(form, id, current, { label, path });
+        setSavedAt(at);
+        setStorageIssue(!at && !!signedInUserId());
       }
     }, 700);
     return () => {
+      window.removeEventListener('pagehide', flushPending);
+      window.removeEventListener('beforeunload', flushPending);
       if (pending.current) clearTimeout(pending.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,6 +178,7 @@ export function useDraft<T>(options: {
     if (!id) return null;
     const at = writeDraft(form, id, JSON.parse(serialized) as T, { label, path });
     setSavedAt(at);
+    setStorageIssue(!at && !!signedInUserId());
     return at;
   }, [form, id, serialized, label, path]);
 
@@ -169,7 +189,8 @@ export function useDraft<T>(options: {
     if (id) clearDraft(form, id);
     setSavedAt(null);
     setRestoredAt(null);
+    setStorageIssue(false);
   }, [form, id]);
 
-  return { savedAt, restoredAt, saveNow, discard };
+  return { savedAt, restoredAt, storageIssue, saveNow, discard };
 }

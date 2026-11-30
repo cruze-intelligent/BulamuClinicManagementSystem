@@ -526,6 +526,8 @@ model ImagingRequest {
   patient           Patient         @relation(fields: [patientId], references: [id])
   consultationId    String?
   consultation      Consultation?   @relation(fields: [consultationId], references: [id])
+  admissionId       String?
+  admission         Admission?      @relation(fields: [admissionId], references: [id], onDelete: SetNull)
   // The imaging unit it was sent to, when the facility has one.
   departmentId      String?
   department        Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
@@ -552,6 +554,7 @@ model ImagingRequest {
   @@index([clinicId, status])
   @@index([patientId])
   @@index([consultationId])
+  @@index([admissionId])
 }
 
 enum ImagingModality {
@@ -640,6 +643,7 @@ model Admission {
   notes                AdmissionNote[]
   medicationOrders     InpatientMedicationOrder[]
   labTests             LabTest[]
+  imagingRequests      ImagingRequest[]
   // Bill lines charging for the stay (a long stay may be billed in parts).
   invoiceItems         InvoiceItem[]
   createdAt            DateTime       @default(now())

@@ -245,7 +245,7 @@ function Referrals() {
                 <span>The patient (or their caregiver) agreed to be referred, and to their details and this summary being shared with the receiving facility.</span>
               </label>
               <Button type="submit" disabled={saving || !form.consentConfirmed} className="w-full">{saving ? 'Sending...' : 'Send referral'}</Button>
-              <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} onDiscard={() => { draft.discard(); setForm(blankReferral); }} />
+              <DraftNote savedAt={draft.savedAt} restoredAt={draft.restoredAt} storageIssue={draft.storageIssue} onDiscard={() => { draft.discard(); setForm(blankReferral); }} />
             </form>
           </Card>
         )}

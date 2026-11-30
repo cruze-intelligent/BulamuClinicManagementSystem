@@ -4,7 +4,8 @@ import { prisma } from '../lib/prisma';
 import { getAuthUser, worksAs } from '../middleware/auth.middleware';
 import { requireRole } from '../middleware/rbac.middleware';
 import { recordAudit } from '../lib/audit';
-import { notifyLabOrdered, notifyPatient, notifyStaff } from '../lib/notifications';
+import { notifyImagingRequested, notifyLabOrdered, notifyPatient, notifyStaff } from '../lib/notifications';
+import { imagingUnitFor, parseImagingRequest } from '../lib/imaging';
 import { createReferral } from '../lib/referrals';
 import { HttpError } from '../lib/http-error';
 import { ICD10_PATTERN, normalizeDiagnoses } from '../lib/clinical';
@@ -180,6 +181,7 @@ export async function admissionRoutes(fastify: FastifyInstance) {
           },
         },
         labTests: { orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, testName: true, results: true, status: true, createdAt: true, completedAt: true, verifiedAt: true } },
+        imagingRequests: { orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, modality: true, examination: true, clinicalInfo: true, urgent: true, status: true, createdAt: true, findings: true, impression: true, reportedAt: true, reportedBy: true, cancelReason: true } },
       },
     });
     if (!admission || admission.clinicId !== clinicId) return reply.status(404).send({ error: 'Admission not found' });
@@ -277,6 +279,55 @@ export async function admissionRoutes(fastify: FastifyInstance) {
     await notifyLabOrdered({ clinicId: admission.clinicId, patientName: admission.patient.name, testName: price.name, orderedByUserId: authUser.userId }, log);
     await recordAudit({ entity: 'LabTest', recordId: result.test.id, clinicId: admission.clinicId, action: 'CREATE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { admissionId: admission.id, price: price.price, invoiceId: result.invoiceId } });
     return { success: true, test: result.test, invoiceId: result.invoiceId, price: price.price };
+  });
+
+  fastify.get('/admissions/:id/imaging-options', { preHandler: [requireRole('DOCTOR', 'ADMIN')] }, async (request, reply) => {
+    const { clinicId } = getAuthUser(request);
+    const { id } = request.params as { id: string };
+    const admission = await prisma.admission.findFirst({ where: { id, clinicId }, select: { id: true } });
+    if (!admission) return reply.status(404).send({ error: 'Admission not found' });
+    const prices = await prisma.servicePrice.findMany({ where: { clinicId, kind: 'IMAGING' }, orderBy: { name: 'asc' }, select: { id: true, name: true, price: true } });
+    return { success: true, examinations: prices };
+  });
+
+  fastify.post('/admissions/:id/imaging', { preHandler: [requireRole('DOCTOR', 'ADMIN')] }, async (request, reply) => {
+    const authUser = getAuthUser(request);
+    const { id } = request.params as { id: string };
+    const body = (request.body ?? {}) as any;
+    const servicePriceId = typeof body.servicePriceId === 'string' ? body.servicePriceId : '';
+    if (!servicePriceId) return reply.status(400).send({ error: 'Choose a priced imaging examination' });
+    const admission = await prisma.admission.findUnique({ where: { id }, select: { id: true, clinicId: true, patientId: true, patient: { select: { name: true } }, status: true } });
+    if (!admission || admission.clinicId !== authUser.clinicId) return reply.status(404).send({ error: 'Admission not found' });
+    if (admission.status !== 'ADMITTED') return reply.status(409).send({ error: 'Imaging can only be requested while the patient is admitted' });
+    const price = await prisma.servicePrice.findFirst({ where: { id: servicePriceId, clinicId: admission.clinicId, kind: 'IMAGING' } });
+    if (!price) return reply.status(400).send({ error: 'Choose an imaging examination on this facility’s price list' });
+    const parsed = parseImagingRequest({ ...body, examination: price.name });
+    if ('error' in parsed) return reply.status(400).send({ error: parsed.error });
+    const clinician = await prisma.user.findUnique({ where: { id: authUser.userId }, select: { name: true } });
+    const departmentId = await imagingUnitFor(admission.clinicId, parsed.modality);
+    const result = await prisma.$transaction(async (tx) => {
+      let invoice = await tx.invoice.findFirst({ where: { patientId: admission.patientId, clinicId: admission.clinicId, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
+      if (!invoice) invoice = await tx.invoice.create({ data: { patientId: admission.patientId, clinicId: admission.clinicId, amount: 0, createdByUserId: authUser.userId } });
+      await lockInvoice(tx, invoice.id);
+      await ensureItemised(tx, invoice);
+      const imaging = await tx.imagingRequest.create({ data: {
+        ...parsed, clinicId: admission.clinicId, patientId: admission.patientId, admissionId: admission.id, departmentId,
+        requestedBy: clinician?.name ?? 'Ward round', requestedByUserId: authUser.userId,
+      } });
+      await tx.invoiceItem.create({ data: {
+        invoiceId: invoice.id, kind: 'IMAGING', description: price.name, quantity: 1,
+        unitPrice: price.price, amount: price.price, admissionId: admission.id, imagingRequestId: imaging.id, addedByUserId: authUser.userId,
+      } });
+      await tx.admissionNote.create({ data: {
+        admissionId: admission.id, authorUserId: authUser.userId, authorRole: authUser.role as Role,
+        kind: 'WARD_ROUND', note: `Imaging requested: ${price.name}. Added to the patient bill at UGX ${price.price.toLocaleString()}.`,
+      } });
+      await settleInvoice(tx, invoice.id);
+      return { imaging, invoiceId: invoice.id };
+    });
+    await notifyImagingRequested({ clinicId: admission.clinicId, patientName: admission.patient.name, examination: price.name, urgent: parsed.urgent, requestedByUserId: authUser.userId }, log);
+    await recordAudit({ entity: 'ImagingRequest', recordId: result.imaging.id, clinicId: admission.clinicId, action: 'CREATE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { admissionId: admission.id, price: price.price, invoiceId: result.invoiceId } });
+    return { success: true, request: result.imaging, invoiceId: result.invoiceId, price: price.price };
   });
 
   fastify.post('/admissions/:id/medication-orders', { preHandler: [requireRole('DOCTOR', 'ADMIN')] }, async (request, reply) => {

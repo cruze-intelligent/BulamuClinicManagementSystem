@@ -27,9 +27,12 @@ const EMPTY_DISCHARGE = {
   toClinicId: '', urgency: 'URGENT', consentConfirmed: false,
 };
 const EMPTY_MEDICATION = { medication: '', medicineId: '', strength: '', dose: '', route: '', frequency: '', duration: '', instructions: '' };
+const EMPTY_IMAGING = { modality: 'XRAY', clinicalInfo: '', urgent: false };
 type StockItem = { id: string; name: string; unit: string; price: number };
 type LabPriceOption = { id: string; name: string; price: number };
+type ImagingPriceOption = { id: string; name: string; price: number };
 type WardLabTest = { id: string; testName: string; results: string; status: string; createdAt: string; verifiedAt: string | null };
+type WardImagingRequest = { id: string; modality: string; examination: string; clinicalInfo: string | null; urgent: boolean; status: string; createdAt: string; findings: string | null; impression: string | null; reportedAt: string | null; reportedBy: string | null; cancelReason: string | null };
 type WardView = { id: string; name: string; beds: number; occupied: number; isActive: boolean };
 type ClinicView = { id: string; name: string; facilityType: string };
 type MedicationAdministrationView = {
@@ -54,7 +57,7 @@ type AdmissionView = {
   dischargedAt: string | null; dischargedBy: { name: string } | null;
   referral: { id: string; toClinic: { name: string } } | null;
   dischargeDiagnosis: string | null; dischargeIcd10Code: string | null; dischargeSummary: string | null;
-  followUpInstructions: string | null; labTests: WardLabTest[]; medicationOrders: InpatientOrderView[];
+  followUpInstructions: string | null; labTests: WardLabTest[]; imagingRequests: WardImagingRequest[]; medicationOrders: InpatientOrderView[];
   notes: AdmissionNoteView[];
 };
 
@@ -84,6 +87,10 @@ function AdmissionChart() {
   const [labPrices, setLabPrices] = useState<LabPriceOption[]>([]);
   const [labPriceId, setLabPriceId] = useState('');
   const [showLabRequest, setShowLabRequest] = useState(false);
+  const [imagingPrices, setImagingPrices] = useState<ImagingPriceOption[]>([]);
+  const [imagingPriceId, setImagingPriceId] = useState('');
+  const [imaging, setImaging] = useState(EMPTY_IMAGING);
+  const [showImagingRequest, setShowImagingRequest] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState<{ kind: string; note: string; vitals: Record<string, string>; details: Record<string, string> }>({ kind: 'OBSERVATION', note: '', vitals: {}, details: {} });
   const [noteProblem, setNoteProblem] = useState('');
@@ -115,6 +122,7 @@ function AdmissionChart() {
     load();
     if (canPrescribe) fetch(`${API}/nursing/stock-items`, { headers: authHeaders() }).then((r) => r.json()).then((d) => d.success && setStockItems(d.medicines)).catch(() => {});
     if (canPrescribe && id) fetch(`${API}/admissions/${id}/lab-test-options`, { headers: authHeaders() }).then((r) => r.json()).then((d) => d.success && setLabPrices(d.tests)).catch(() => {});
+    if (canPrescribe && id) fetch(`${API}/admissions/${id}/imaging-options`, { headers: authHeaders() }).then((r) => r.json()).then((d) => d.success && setImagingPrices(d.examinations)).catch(() => {});
     fetch(`${API}/wards`, { headers: authHeaders() }).then((r) => r.json()).then((d: { success: boolean; wards?: WardView[] }) => {
       if (d.success) setWards((d.wards ?? []).filter((w) => w.isActive));
     }).catch(() => {});
@@ -205,6 +213,16 @@ function AdmissionChart() {
     if (await send(`/admissions/${id}/lab-tests`, { servicePriceId: labPriceId })) {
       setLabPriceId('');
       setShowLabRequest(false);
+    }
+  };
+
+  const requestImaging = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!imagingPriceId) return;
+    if (await send(`/admissions/${id}/imaging`, { servicePriceId: imagingPriceId, ...imaging })) {
+      setImagingPriceId('');
+      setImaging(EMPTY_IMAGING);
+      setShowImagingRequest(false);
     }
   };
 
@@ -352,8 +370,12 @@ function AdmissionChart() {
 
           <div className="mt-4 rounded-md border border-slate-200 p-3 dark:border-slate-800" data-testid="inpatient-investigations">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><h2 className="text-sm font-semibold">Investigations</h2><p className="text-xs text-slate-500">Ward-round tests go straight to the lab and appear here as results are entered.</p></div>
-              {admitted && canPrescribe && !showLabRequest && <Button size="sm" variant="outline" onClick={() => setShowLabRequest(true)}>Request lab test</Button>}
+              <div><h2 className="text-sm font-semibold">Investigations</h2><p className="text-xs text-slate-500">Requests go to the lab or imaging worklist, appear in the continuation notes and are added to the patient bill.</p></div>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => void load()}>Refresh investigations</Button>
+                {admitted && canPrescribe && !showLabRequest && <Button size="sm" variant="outline" onClick={() => setShowLabRequest(true)}>Request lab test</Button>}
+                {admitted && canPrescribe && !showImagingRequest && <Button size="sm" variant="outline" onClick={() => setShowImagingRequest(true)}>Request imaging</Button>}
+              </div>
             </div>
             {showLabRequest && admitted && canPrescribe && <form onSubmit={requestLabTest} className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
               <div><Label htmlFor="ward-lab-test">Test and price</Label><Select id="ward-lab-test" required value={labPriceId} onChange={(event) => setLabPriceId(event.target.value)}><option value="">Choose from facility price list</option>{labPrices.map((test) => <option key={test.id} value={test.id}>{test.name} · UGX {test.price.toLocaleString()}</option>)}</Select>
@@ -362,7 +384,19 @@ function AdmissionChart() {
               </div>
               <div className="flex gap-2"><Button type="submit" disabled={busy || !labPriceId || labPrices.length === 0}>{busy ? 'Sending…' : 'Request test'}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => { setShowLabRequest(false); setLabPriceId(''); }}>Cancel</Button></div>
             </form>}
-            {(admission.labTests ?? []).length === 0 ? <p className="mt-3 text-sm text-slate-500">No lab tests requested during this admission.</p> : <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">{admission.labTests.map((test: WardLabTest) => <li key={test.id} className="py-2 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{test.testName}</span><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${test.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : test.status === 'CANCELLED' ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>{test.status === 'COMPLETED' ? (test.verifiedAt ? 'Result verified' : 'Result awaiting review') : test.status === 'CANCELLED' ? 'Cancelled' : 'Pending'}</span></div><p className="text-xs text-slate-500">Requested {when(test.createdAt)}</p>{test.status === 'COMPLETED' && <p className="mt-1 whitespace-pre-wrap text-sm">{test.results}</p>}</li>)}</ul>}
+            {showImagingRequest && admitted && canPrescribe && <form onSubmit={requestImaging} className="mt-3 grid gap-3 rounded-md border border-slate-200 p-3 sm:grid-cols-2 dark:border-slate-800">
+              <div><Label htmlFor="ward-imaging-exam">Examination and price</Label><Select id="ward-imaging-exam" required value={imagingPriceId} onChange={(event) => setImagingPriceId(event.target.value)}><option value="">Choose from facility price list</option>{imagingPrices.map((exam) => <option key={exam.id} value={exam.id}>{exam.name} · UGX {exam.price.toLocaleString()}</option>)}</Select>
+                {imagingPrices.length === 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">No imaging examinations are priced yet. Ask an administrator to add them to Bills &amp; Payments → Price list.</p>}
+              </div>
+              <div><Label htmlFor="ward-imaging-modality">Imaging type</Label><Select id="ward-imaging-modality" value={imaging.modality} onChange={(event) => setImaging((current) => ({ ...current, modality: event.target.value }))}><option value="XRAY">X-ray</option><option value="ULTRASOUND">Ultrasound</option><option value="CT">CT</option><option value="MRI">MRI</option><option value="MAMMOGRAPHY">Mammography</option><option value="FLUOROSCOPY">Fluoroscopy</option><option value="ECG">ECG</option><option value="OTHER">Other imaging</option></Select></div>
+              <div className="sm:col-span-2"><Label htmlFor="ward-imaging-clinical-info">Clinical information (optional)</Label><Textarea id="ward-imaging-clinical-info" rows={2} maxLength={1000} value={imaging.clinicalInfo} onChange={(event) => setImaging((current) => ({ ...current, clinicalInfo: event.target.value }))} placeholder="Reason for imaging or the question to answer" /></div>
+              <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={imaging.urgent} onChange={(event) => setImaging((current) => ({ ...current, urgent: event.target.checked }))} /> Mark as urgent</label>
+              <div className="flex gap-2 sm:col-span-2"><Button type="submit" disabled={busy || !imagingPriceId || imagingPrices.length === 0}>{busy ? 'Sending…' : 'Request imaging'}</Button><Button type="button" variant="outline" disabled={busy} onClick={() => { setShowImagingRequest(false); setImagingPriceId(''); setImaging(EMPTY_IMAGING); }}>Cancel</Button></div>
+              <p className="text-xs text-slate-500 sm:col-span-2">The request appears on the imaging worklist and the patient bill at its listed price. Results are shown here when reported.</p>
+            </form>}
+            {(admission.labTests ?? []).length === 0 && <p className="mt-3 text-sm text-slate-500">No lab tests requested during this admission.</p>}
+            {(admission.labTests ?? []).length > 0 && <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">{admission.labTests.map((test: WardLabTest) => <li key={test.id} className="py-2 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{test.testName}</span><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${test.status === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : test.status === 'CANCELLED' ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>{test.status === 'COMPLETED' ? (test.verifiedAt ? 'Result verified' : 'Result awaiting review') : test.status === 'CANCELLED' ? 'Cancelled' : 'Pending'}</span></div><p className="text-xs text-slate-500">Requested {when(test.createdAt)}</p>{test.status === 'COMPLETED' && <p className="mt-1 whitespace-pre-wrap text-sm">{test.results}</p>}</li>)}</ul>}
+            {(admission.imagingRequests ?? []).length === 0 ? <p className="mt-3 text-sm text-slate-500">No imaging requested during this admission.</p> : <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">{admission.imagingRequests.map((request) => <li key={request.id} className="py-2 first:pt-0 last:pb-0"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">{request.examination}{request.urgent ? ' · Urgent' : ''}</span><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${request.status === 'REPORTED' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : request.status === 'CANCELLED' ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>{request.status === 'REPORTED' ? 'Report ready' : request.status === 'CANCELLED' ? 'Cancelled' : 'Pending'}</span></div><p className="text-xs text-slate-500">{request.modality.replace('_', ' ')} · Requested {when(request.createdAt)}{request.reportedBy ? ` · Reported by ${request.reportedBy}` : ''}</p>{request.clinicalInfo && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Reason: {request.clinicalInfo}</p>}{request.status === 'REPORTED' && <div className="mt-2 space-y-1 text-sm"><p className="whitespace-pre-wrap"><span className="font-medium">Findings:</span> {request.findings}</p><p className="whitespace-pre-wrap"><span className="font-medium">Impression:</span> {request.impression}</p></div>}{request.status === 'CANCELLED' && request.cancelReason && <p className="mt-1 text-sm text-slate-500">Reason cancelled: {request.cancelReason}</p>}</li>)}</ul>}
           </div>
         </Card>
 
@@ -463,7 +497,7 @@ function AdmissionChart() {
                 </div>
               )}
               <Button type="submit" disabled={busy}>{busy ? 'Saving...' : 'Discharge patient'}</Button>
-              <DraftNote savedAt={dischargeDraft.savedAt} restoredAt={dischargeDraft.restoredAt} onDiscard={() => { dischargeDraft.discard(); setDischarge(EMPTY_DISCHARGE); }} />
+              <DraftNote savedAt={dischargeDraft.savedAt} restoredAt={dischargeDraft.restoredAt} storageIssue={dischargeDraft.storageIssue} onDiscard={() => { dischargeDraft.discard(); setDischarge(EMPTY_DISCHARGE); }} />
             </form>
           </Card>
         )}

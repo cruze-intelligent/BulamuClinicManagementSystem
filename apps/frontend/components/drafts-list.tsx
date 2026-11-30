@@ -12,15 +12,20 @@ import { clearDraft, draftTime, listDrafts, type DraftSummary } from '@/lib/draf
  */
 export function DraftsList({ form, title = 'Unfinished drafts', className = '' }: { form?: string; title?: string; className?: string }) {
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    const load = () => setDrafts(listDrafts(form).filter((d) => d.path));
+    const load = () => {
+      setDrafts(listDrafts(form).filter((d) => d.path));
+      setChecked(true);
+    };
     load();
     // Another tab saving or finishing a draft.
     window.addEventListener('storage', load);
     return () => window.removeEventListener('storage', load);
   }, [form]);
 
+  if (!checked) return <p role="status" className={`text-xs text-slate-500 ${className}`}>Checking this device for unfinished drafts…</p>;
   if (drafts.length === 0) return null;
   return (
     <section aria-label={title} className={`rounded-lg border border-amber-200 bg-amber-50/70 p-4 dark:border-amber-900 dark:bg-amber-950/30 ${className}`}>
