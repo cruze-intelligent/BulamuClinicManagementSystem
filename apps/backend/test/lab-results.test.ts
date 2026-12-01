@@ -180,6 +180,29 @@ describe('the lab technician role', () => {
 });
 
 describe('a result entered value by value', () => {
+  it('persists initially empty RBC references through correction, verification, amendment and printing', async () => {
+    const { clinic, users, patient } = await facility();
+    const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Complete blood count (CBC)', orderedBy: 'Test Doctor' } });
+    const save = (values: object[]) => app.inject({ method: 'PATCH', url: `/lab/${test.id}`, headers: authHeader(users.LAB_TECH.token), payload: { values } });
+    const base = { name: 'RBC', value: '4.8', unit: '10^6/uL', low: null, high: null };
+    expect((await save([base])).statusCode).toBe(200);
+    const { pdfText } = await import('./pdf-text');
+    const print = () => app.inject({ method: 'GET', url: `/lab/${test.id}/results/pdf`, headers: authHeader(users.DOCTOR.token) });
+    const emptyReference = await print();
+    expect(emptyReference.statusCode).toBe(200);
+    expect(pdfText(emptyReference.rawPayload)).toContain('Not recorded');
+    expect((await save([{ ...base, low: 3.65, high: 5.15 }])).statusCode).toBe(200);
+    const list = await app.inject({ method: 'GET', url: `/lab/clinic/${clinic.id}`, headers: authHeader(users.LAB_TECH.token) });
+    expect(list.json().tests.find((row: { id: string }) => row.id === test.id).values[0]).toMatchObject({ name: 'RBC', value: '4.8', low: 3.65, high: 5.15 });
+    expect((await verify(users.DOCTOR.token, test.id)).statusCode).toBe(200);
+    const amended = await app.inject({ method: 'POST', url: `/lab/${test.id}/amend`, headers: authHeader(users.DOCTOR.token), payload: { values: [{ ...base, low: 3.7, high: 5.2 }], reason: 'Adjust reference for analyser' } });
+    expect(amended.statusCode).toBe(200);
+    expect(amended.json().test).toMatchObject({ verifiedAt: null, values: [{ name: 'RBC', value: '4.8', low: 3.7, high: 5.2 }] });
+    const printed = await print();
+    expect(printed.statusCode).toBe(200);
+    expect(pdfText(printed.rawPayload)).toContain('(3.7 - 5.2)');
+  });
+
   it('keeps each value with its reference range, flags it on the server, and prints it as a table', async () => {
     const { users, patient } = await facility();
     const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Liver function tests (LFTs)', results: '', orderedBy: 'Dr' } });

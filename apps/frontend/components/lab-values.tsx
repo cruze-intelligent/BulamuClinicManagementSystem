@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { FLAG_WORDS, flagFor, isCellLine, referenceText, type LabValue } from '@/lib/lab-panels';
+import { FLAG_WORDS, flagFor, hasReference, isCellLine, referenceText, type LabValue } from '@/lib/lab-panels';
 
 const FLAG_STYLE = 'font-semibold text-red-700 dark:text-red-400';
 const DECIMAL_PATTERN = '-?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)';
@@ -40,8 +40,9 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
   };
   return (
     <div className="space-y-1.5" role="group" aria-label="Result values">
+      <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">Type directly into the result and reference boxes, including empty boxes. Low and High accept decimal points. Reference limits are saved with each measured result.</p>
       <div className="hidden grid-cols-12 gap-2 px-1 text-xs font-medium text-slate-500 sm:grid dark:text-slate-400">
-        <span className="col-span-4">Parameter</span><span className="col-span-3">Result</span><span className="col-span-1">Flag</span><span className="col-span-4">Reference range</span>
+        <span className="col-span-4">Parameter</span><span className="col-span-3">Result</span><span className="col-span-1">Flag</span><span className="col-span-4">Reference range (editable)</span>
       </div>
       {values.map((v, i) => {
         const flag = flagFor(v.value, v.low, v.high, v.normal);
@@ -53,19 +54,22 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
           const draft = rangeDrafts[key];
           const current = v[bound];
           return (
-            <Input
-              aria-label={`${v.name} ${bound === 'low' ? 'lowest' : 'highest'} normal`}
-              aria-invalid={draft !== undefined && draft !== '' && !Number.isFinite(Number(draft))}
-              className="h-8 min-w-0 px-1.5 text-xs"
-              inputMode="decimal"
-              maxLength={16}
-              pattern={DECIMAL_PATTERN}
-              title="Enter a number; use a decimal point for fractions."
-              value={draft ?? (current ?? '')}
-              onChange={(event) => changeRange(i, v.name, bound, event.target.value)}
-              onBlur={() => finishRange(i, v.name, bound)}
-              placeholder={bound === 'low' ? 'low' : 'high'}
-            />
+            <label className="min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300">
+              {bound === 'low' ? 'Low' : 'High'}
+              <Input
+                aria-label={`${v.name} ${bound === 'low' ? 'lowest' : 'highest'} normal`}
+                aria-invalid={draft !== undefined && draft !== '' && !Number.isFinite(Number(draft))}
+                className="h-10 min-w-0 border-slate-400 bg-white px-2 text-sm sm:h-9 dark:border-slate-500 dark:bg-slate-950"
+                inputMode="decimal"
+                maxLength={16}
+                pattern={DECIMAL_PATTERN}
+                title="Enter a number; use a decimal point for fractions."
+                value={draft ?? (current ?? '')}
+                onChange={(event) => changeRange(i, v.name, bound, event.target.value)}
+                onBlur={() => finishRange(i, v.name, bound)}
+                placeholder="Not set"
+              />
+            </label>
           );
         };
         return (
@@ -76,27 +80,26 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
             {isMicroscopy ? (
               <Textarea id={id} className="col-span-12 min-h-24 text-sm sm:col-span-3" rows={4} maxLength={1000} value={v.value} onChange={(e) => set(i, { value: e.target.value })} placeholder="RBCs, pus cells, epithelial cells, casts, crystals, organisms…" />
             ) : (
-              <Input id={id} className="col-span-5 h-8 sm:col-span-3" value={v.value} maxLength={1000} onChange={(e) => set(i, { value: e.target.value })} inputMode={v.normal ? 'text' : 'decimal'} autoComplete="off" />
+              <Input id={id} aria-label={`${v.name} result`} className="col-span-9 h-10 border-slate-400 bg-white sm:col-span-3 sm:h-9 dark:border-slate-500 dark:bg-slate-950" value={v.value} maxLength={1000} onChange={(e) => set(i, { value: e.target.value })} inputMode={v.normal ? 'text' : 'decimal'} autoComplete="off" placeholder="Enter result" />
             )}
-            <span className={`col-span-2 text-xs sm:col-span-1 ${flag ? FLAG_STYLE : 'text-slate-400'}`} aria-live="polite">{flag ? FLAG_WORDS[flag] : v.value ? 'Normal' : ''}</span>
+            <span className={`col-span-3 text-xs sm:col-span-1 ${flag ? FLAG_STYLE : 'text-slate-500 dark:text-slate-400'}`} aria-live="polite">{flag ? FLAG_WORDS[flag] : v.value ? hasReference(v) ? 'Normal' : 'No reference' : ''}</span>
             {hasTextReference ? (
-              <span className="col-span-5 flex min-w-0 items-center gap-1 sm:col-span-4">
-                <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">Text</span>
+              <label className="col-span-12 min-w-0 text-xs text-slate-600 sm:col-span-4 dark:text-slate-300">
+                Text reference (editable)
                 <Input
                   aria-label={`${v.name} text reference`}
-                  className="h-8 min-w-0 px-1.5 text-xs"
+                  className="h-10 min-w-0 border-slate-400 bg-white px-2 text-sm sm:h-9 dark:border-slate-500 dark:bg-slate-950"
                   value={v.normal ?? ''}
                   maxLength={40}
                   onChange={(event) => set(i, { normal: event.target.value })}
                   placeholder="Reference"
                 />
-              </span>
+              </label>
             ) : (
-              <span className="col-span-5 flex min-w-0 items-center gap-1 sm:col-span-4">
-                {rangeInput('low')}
-                <span className="shrink-0 text-xs text-slate-400">-</span>
-                {rangeInput('high')}
-              </span>
+              <div className="col-span-12 min-w-0 sm:col-span-4">
+                <p className="text-xs font-medium text-slate-600 sm:hidden dark:text-slate-300">Reference range (editable)</p>
+                <div className="flex min-w-0 items-end gap-2">{rangeInput('low')}{rangeInput('high')}</div>
+              </div>
             )}
           </div>
         );
@@ -123,8 +126,8 @@ export function LabValuesTable({ values, comment }: { values: LabValue[]; commen
               <tr key={v.name} className={`border-t border-slate-200 dark:border-slate-700 ${isCellLine(v.name) ? 'font-bold' : ''}`}>
                 <td className="py-1 pr-2">{v.name}</td>
                 <td className={`whitespace-pre-wrap break-words py-1 pr-2 ${flag ? FLAG_STYLE : ''}`}>{v.value}{v.unit ? <span className="ml-1 text-xs font-normal text-slate-500">{v.unit}</span> : null}</td>
-                <td className={`py-1 pr-2 text-xs ${flag ? FLAG_STYLE : 'text-slate-500'}`}>{flag ? FLAG_WORDS[flag] : 'Normal'}</td>
-                <td className="py-1 pr-2 text-xs text-slate-500 dark:text-slate-400">{referenceText(v)}</td>
+                <td className={`py-1 pr-2 text-xs ${flag ? FLAG_STYLE : 'text-slate-500'}`}>{flag ? FLAG_WORDS[flag] : v.value.trim() && hasReference(v) ? 'Normal' : 'Not assessed'}</td>
+                <td className="py-1 pr-2 text-xs text-slate-500 dark:text-slate-400">{referenceText(v) || 'Not recorded'}</td>
               </tr>
             );
           })}

@@ -1,6 +1,7 @@
 // The Results section: lab results and imaging reports, gathered by patient and
 // day, so a patient's results can be found in one place and printed together.
 import { hasAllWords, matchesPatient } from './search';
+import { hasReference, type LabValue } from './lab-panels';
 
 export type ResultItem = {
   kind: 'lab' | 'imaging';
@@ -24,7 +25,7 @@ export const kampalaDay = (iso: string) => new Date(new Date(iso).getTime() + 3 
 
 type LabRow = {
   id: string; patientId: string; testName: string; results: string; status: string; createdAt: string; resultedAt?: string | null; verifiedAt?: string | null;
-  values?: Array<{ name: string; value: string; flag?: string | null }> | null; patient?: { name: string; patientNumber?: number | null } | null;
+  values?: LabValue[] | null; patient?: { name: string; patientNumber?: number | null } | null;
 };
 type ImagingRow = { id: string; examination: string; status: string; impression?: string | null; findings?: string | null; reportedAt?: string | null; requestedAt: string; patient: { id: string; name: string; patientNumber?: number | null } };
 
@@ -32,8 +33,9 @@ export function labItem(t: LabRow): ResultItem | null {
   if (t.status !== 'COMPLETED' || !t.results?.trim()) return null;
   const values = t.values ?? [];
   const flagged = values.filter((v) => v.flag).length;
+  const withoutReference = values.filter((v) => !hasReference(v)).length;
   const summary = values.length > 1
-    ? `${values.length} values${flagged ? `, ${flagged} outside the range` : ', all within the range'}`
+    ? `${values.length} values${flagged ? `, ${flagged} outside the range` : withoutReference ? '' : ', all within the range'}${withoutReference ? `, ${withoutReference} without reference ranges` : ''}`
     : values.length === 1 ? `${values[0].value}` : t.results.trim();
   return {
     kind: 'lab', id: t.id, patientId: t.patientId, patientName: t.patient?.name ?? 'Patient', patientNumber: t.patient?.patientNumber ?? null, name: t.testName,

@@ -241,6 +241,16 @@ function LabTestCard({
   const [values, setValues] = useState<LabValue[]>(startValues);
   const [comment, setComment] = useState(test.comment ?? '');
   const byValue = !!panel;
+  // Device-cached cards can receive fresher patient details/results after mounting.
+  // Take the current snapshot when editing starts; never overwrite an open draft.
+  const openEditor = (nextMode: 'enter' | 'amend') => {
+    setResults(test.results || '');
+    setValues(startValues());
+    setComment(test.comment ?? '');
+    setReason('');
+    setError('');
+    setMode(nextMode);
+  };
   // A result being typed is kept as a draft on this device: a refresh brings it back, with its form open.
   type ResultDraft = { mode: 'view' | 'enter' | 'amend'; results: string; values: LabValue[]; comment: string; reason: string };
   const draft = useDraft<ResultDraft>({
@@ -271,7 +281,7 @@ function LabTestCard({
     try {
       const { test: saved } = await action();
       draft.discard();
-      onChanged({ ...test, ...saved, patient: test.patient ?? saved.patient }, message);
+      await onChanged({ ...test, ...saved, patient: saved.patient ?? test.patient }, message);
       setMode('view');
       setReason('');
     } catch (err: any) {
@@ -320,7 +330,7 @@ function LabTestCard({
             <div className="flex flex-wrap justify-end gap-2">
               {test.status === 'PENDING' && canEnter && test.syncStatus !== 'pending' && (
                 <>
-                  <Button size="sm" onClick={() => setMode('enter')}><Pencil className="size-4" aria-hidden="true" />Enter result</Button>
+                  <Button size="sm" onClick={() => openEditor('enter')}><Pencil className="size-4" aria-hidden="true" />Enter result</Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => confirm(`Cancel the ${test.testName} for ${test.patient?.name ?? 'this patient'}?`) && run(() => call(`/lab/${test.id}`, 'PATCH', { status: 'CANCELLED' }), `${test.testName} cancelled.`)}>Cancel test</Button>
                 </>
               )}
@@ -330,9 +340,9 @@ function LabTestCard({
                 </Button>
               )}
               {test.status === 'COMPLETED' && !verified && canEnter && (
-                <Button size="sm" variant="outline" onClick={() => setMode('enter')}>Correct</Button>
+                <Button size="sm" variant="outline" onClick={() => openEditor('enter')}><Pencil className="size-4" aria-hidden="true" />Edit result and references</Button>
               )}
-              {verified && canVerify && <Button size="sm" variant="outline" onClick={() => setMode('amend')}>Amend</Button>}
+              {verified && canVerify && <Button size="sm" variant="outline" onClick={() => openEditor('amend')}><Pencil className="size-4" aria-hidden="true" />Amend result and references</Button>}
               {test.status === 'COMPLETED' && test.syncStatus !== 'pending' && (
                 <Button
                   size="sm" variant="outline"
@@ -356,6 +366,11 @@ function LabTestCard({
               <ShieldCheck className="size-3.5" aria-hidden="true" />Verified by {test.verifiedBy.name} ({roleLabel(test.verifiedBy.role)}) · {when(test.verifiedAt)}
             </p>
           )}
+          <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+            {verified
+              ? canVerify ? 'This verified result is read-only. Choose Amend result and references to make a correction with a reason; it will need verification again.' : 'This verified result is read-only. A clinician, facility administrator or authorised lab supervisor can amend the result and reference ranges.'
+              : canEnter ? 'This is the saved result. Choose Edit result and references to change a value or fill an empty reference range.' : 'This is the saved result. Ask the laboratory to correct a value or reference range.'}
+          </p>
         </div>
       )}
 
@@ -378,7 +393,7 @@ function LabTestCard({
         >
           {byValue ? (
             <>
-              <p className="text-sm font-medium">{mode === 'amend' ? 'Corrected values' : 'Values'}</p>
+              <p className="text-sm font-medium">{mode === 'amend' ? 'Corrected values and reference ranges' : 'Enter values and reference ranges'}</p>
               {panel?.test === 'Complete blood count (CBC)' && (
                 <p className="text-xs text-slate-600 dark:text-slate-400">
                   CBC reference ranges vary by age and sex. {pediatricCbc

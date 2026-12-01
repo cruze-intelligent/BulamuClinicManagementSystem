@@ -623,7 +623,7 @@ const isCellLine = (name: string) => /^(WBC|RBC|PLT)$/i.test(name.trim());
 const resultsKind = (labs: number, imaging: number) => (imaging && labs ? 'Laboratory and imaging results' : imaging ? 'Imaging results' : 'Laboratory results');
 
 const labReference = (v: { low: number | null; high: number | null; normal: string | null }) =>
-  v.low !== null && v.high !== null ? `(${v.low} - ${v.high})` : v.high !== null ? `(< ${v.high})` : v.low !== null ? `(> ${v.low})` : v.normal ?? '';
+  v.low !== null && v.high !== null ? `(${v.low} - ${v.high})` : v.high !== null ? `(< ${v.high})` : v.low !== null ? `(> ${v.low})` : v.normal || 'Not recorded';
 
 export type LabResultsPdfInput = SampleOption & {
   clinicName: string;

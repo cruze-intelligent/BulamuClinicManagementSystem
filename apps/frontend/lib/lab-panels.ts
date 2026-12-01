@@ -226,6 +226,9 @@ export function flagFor(value: string, low?: number | null, high?: number | null
 
 export const FLAG_WORDS: Record<Exclude<LabFlag, null>, string> = { H: 'High', L: 'Low', A: 'Abnormal' };
 
+/** A missing reference cannot establish that a result is within its normal range. */
+export const hasReference = (v: Pick<LabValue, 'low' | 'high' | 'normal'>) => v.low != null || v.high != null || !!v.normal?.trim();
+
 /** "(3.5 - 5.1)", "(< 5.2)", "(> 1.0)", "Negative" - the reference as printed. */
 export function referenceText(v: Pick<LabValue, 'low' | 'high' | 'normal'>): string {
   const has = (x: number | null | undefined): x is number => x !== null && x !== undefined;

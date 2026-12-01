@@ -4,6 +4,11 @@ import { groupResults, imagingItem, labItem, printUrl } from './results';
 const lab = (id: string, patch: Record<string, unknown> = {}) => ({ id, patientId: 'p1', testName: 'Malaria blood smear (B/S)', results: 'No parasites seen', status: 'COMPLETED', createdAt: '2026-11-19T07:00:00Z', resultedAt: '2026-11-19T08:00:00Z', verifiedAt: null, patient: { name: 'Achieng Mary' }, ...patch });
 
 describe('the Results section', () => {
+  it('does not claim that RBC values without recorded references are within range', () => {
+    const item = labItem(lab('cbc', { values: [{ name: 'RBC', value: '4.5', low: null, high: null }, { name: 'HGB', value: '12.2', low: 11.5, high: 15 }] }));
+    expect(item?.summary).toBe('2 values, 1 without reference ranges');
+    expect(item?.summary).not.toContain('all within');
+  });
   it("gathers a patient's lab results and imaging reports of a day, newest day first, ready to print together", () => {
     const items = [
       labItem(lab('l1'))!,
