@@ -182,7 +182,7 @@ describe('the lab technician role', () => {
 describe('a result entered value by value', () => {
   it('persists initially empty RBC references through correction, verification, amendment and printing', async () => {
     const { clinic, users, patient } = await facility();
-    const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Complete blood count (CBC)', orderedBy: 'Test Doctor' } });
+    const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Complete blood count (CBC)', results: '', orderedBy: 'Test Doctor' } });
     const save = (values: object[]) => app.inject({ method: 'PATCH', url: `/lab/${test.id}`, headers: authHeader(users.LAB_TECH.token), payload: { values } });
     const base = { name: 'RBC', value: '4.8', unit: '10^6/uL', low: null, high: null };
     expect((await save([base])).statusCode).toBe(200);
