@@ -39,11 +39,11 @@ describe('printing and download recovery', () => {
     frame.dispatchEvent(new Event('load'));
     await vi.advanceTimersByTimeAsync(60_000);
     expect(URL.revokeObjectURL).not.toHaveBeenCalled();
-    expect(tab.document.getElementById('download')).toHaveAttribute('download', 'Sample CBC.pdf');
+    expect(tab.document.getElementById('download')!.getAttribute('download')).toBe('Sample CBC.pdf');
     tab.document.getElementById('print')!.click();
     expect(printer.print).toHaveBeenCalledOnce();
     expect(tab.print).not.toHaveBeenCalled();
-    expect(tab.document.getElementById('print-status')).toHaveTextContent('If no print dialog opens');
+    expect(tab.document.getElementById('print-status')!.textContent).toContain('If no print dialog opens');
   });
 
   it('offers PDF download when the browser refuses to print, without printing a blank wrapper', async () => {
@@ -53,19 +53,19 @@ describe('printing and download recovery', () => {
     Object.defineProperty(frame, 'contentWindow', { value: { focus: vi.fn(), print: () => { throw new Error('Blocked'); } }, configurable: true });
     frame.dispatchEvent(new Event('load'));
     tab.document.getElementById('print')!.click();
-    expect(tab.document.getElementById('print-status')).toHaveTextContent('This browser could not open the print dialog');
-    expect(tab.document.getElementById('print-status')).toHaveTextContent('Choose Download');
+    expect(tab.document.getElementById('print-status')!.textContent).toContain('This browser could not open the print dialog');
+    expect(tab.document.getElementById('print-status')!.textContent).toContain('Choose Download');
     expect(tab.print).not.toHaveBeenCalled();
-    expect(tab.document.getElementById('download')).toHaveAttribute('href', 'blob:owned-pdf');
+    expect(tab.document.getElementById('download')!.getAttribute('href')).toBe('blob:owned-pdf');
   });
 
   it('shows recovery guidance if the preview does not finish loading', async () => {
     const tab = printTab();
     await openDocument('/lab/sample/results/pdf', 'sample-token');
-    expect(tab.document.getElementById('print')).toBeDisabled();
+    expect((tab.document.getElementById('print') as HTMLButtonElement).disabled).toBe(true);
     await vi.advanceTimersByTimeAsync(12_000);
-    expect(tab.document.getElementById('print-status')).toHaveTextContent('use Download');
-    expect(tab.document.getElementById('print')).toBeEnabled();
+    expect(tab.document.getElementById('print-status')!.textContent).toContain('use Download');
+    expect((tab.document.getElementById('print') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('downloads a named PDF and explains a blocked popup', async () => {
@@ -77,7 +77,7 @@ describe('printing and download recovery', () => {
 
   it('downloads and explains when the browser has no PDF viewer', async () => {
     const tab = printTab();
-    vi.spyOn(navigator, 'pdfViewerEnabled', 'get').mockReturnValue(false);
+    vi.stubGlobal('navigator', { pdfViewerEnabled: false, onLine: true });
     await openDocument('/lab/sample/results/pdf', 'sample-token');
     expect(tab.close).toHaveBeenCalledOnce();
     expect(notifyUserWarning).toHaveBeenCalledWith(expect.stringContaining('cannot preview PDFs'));
