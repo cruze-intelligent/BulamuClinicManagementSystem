@@ -33,7 +33,7 @@ export function generateStorageKey(originalFileName: string): string {
 
 /** Stores a file. Pass the transaction that creates its Document row. */
 export async function saveFile(storageKey: string, data: Buffer, db: Db = prisma): Promise<void> {
-  const record = { data, size: data.length, sha256: sha256(data) };
+  const record = { data: Uint8Array.from(data), size: data.length, sha256: sha256(data) };
   await db.storedFile.upsert({ where: { storageKey }, create: { storageKey, ...record }, update: record });
 }
 

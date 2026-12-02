@@ -30,11 +30,12 @@ export async function facilityLogoRoutes(fastify: FastifyInstance) {
       if (!clinicId) return;
       const parsed = parseLogo((request.body as { image?: unknown } | undefined)?.image);
       if ('error' in parsed) return reply.status(400).send({ error: parsed.error });
+      const data = Uint8Array.from(parsed.data);
 
       await prisma.clinicLogo.upsert({
         where: { clinicId },
-        update: { data: parsed.data, mimeType: parsed.mimeType },
-        create: { clinicId, data: parsed.data, mimeType: parsed.mimeType },
+        update: { data, mimeType: parsed.mimeType },
+        create: { clinicId, data, mimeType: parsed.mimeType },
       });
       const authUser = getAuthUser(request);
       await recordAudit({

@@ -69,14 +69,15 @@ export async function buildApp(): Promise<FastifyInstance> {
   // plain words - its technical detail never reaches the screen. Anything else
   // (a malformed request, say) keeps Fastify's usual answer.
   server.setErrorHandler((error, request, reply) => {
-    const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
+    const detail = error && typeof error === 'object' ? error as { statusCode?: unknown; code?: unknown; message?: unknown } : {};
+    const status = typeof detail.statusCode === 'number' && Number.isInteger(detail.statusCode) && detail.statusCode >= 400 && detail.statusCode <= 599 ? detail.statusCode : 500;
     if (status >= 500) {
       request.log.error({ err: error }, 'Unhandled error');
       return reply.status(status).send({ error: SERVER_ERROR_MESSAGE });
     }
     // Screens show `error`; for too many attempts, make it say what to do.
     const label = status === 429 ? 'Too many attempts. Please wait a minute and try again.' : STATUS_CODES[status] ?? 'Error';
-    return reply.status(status).send({ statusCode: status, code: error.code, error: label, message: error.message });
+    return reply.status(status).send({ statusCode: status, code: typeof detail.code === 'string' ? detail.code : undefined, error: label, message: typeof detail.message === 'string' ? detail.message : label });
   });
 
   // Response-time and error counts for the operator's system panel. Routes are
