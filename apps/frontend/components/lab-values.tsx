@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { FLAG_WORDS, flagFor, hasReference, isCellLine, referenceText, type LabValue } from '@/lib/lab-panels';
+import { FLAG_WORDS, flagFor, hasReference, isCellLine, isResearchParameter, referenceText, type LabValue } from '@/lib/lab-panels';
 
 const FLAG_STYLE = 'font-semibold text-red-700 dark:text-red-400';
 const DECIMAL_PATTERN = '-?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)';
@@ -45,7 +45,8 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
         <span className="col-span-4">Parameter</span><span className="col-span-3">Result</span><span className="col-span-1">Flag</span><span className="col-span-4">Reference range (editable)</span>
       </div>
       {values.map((v, i) => {
-        const flag = flagFor(v.value, v.low, v.high, v.normal);
+        const research = isResearchParameter(v.name);
+        const flag = research ? null : flagFor(v.value, v.low, v.high, v.normal);
         const id = `${idPrefix}-${i}`;
         const isMicroscopy = v.name.toLowerCase() === 'microscopy';
         const hasTextReference = v.normal !== null && v.normal !== undefined && v.low == null && v.high == null;
@@ -82,8 +83,8 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
             ) : (
               <Input id={id} aria-label={`${v.name} result`} className="col-span-9 h-10 border-slate-400 bg-white sm:col-span-3 sm:h-9 dark:border-slate-500 dark:bg-slate-950" value={v.value} maxLength={1000} onChange={(e) => set(i, { value: e.target.value })} inputMode={v.normal ? 'text' : 'decimal'} autoComplete="off" placeholder="Enter result" />
             )}
-            <span className={`col-span-3 text-xs sm:col-span-1 ${flag ? FLAG_STYLE : 'text-slate-500 dark:text-slate-400'}`} aria-live="polite">{flag ? FLAG_WORDS[flag] : v.value ? hasReference(v) ? 'Normal' : 'No reference' : ''}</span>
-            {hasTextReference ? (
+            <span className={`col-span-3 text-xs sm:col-span-1 ${flag ? FLAG_STYLE : 'text-slate-500 dark:text-slate-400'}`} aria-live="polite">{flag ? FLAG_WORDS[flag] : !research && v.value.trim() && hasReference(v) ? 'Normal' : ''}</span>
+            {research ? <div className="col-span-12 sm:col-span-4" /> : hasTextReference ? (
               <label className="col-span-12 min-w-0 text-xs text-slate-600 sm:col-span-4 dark:text-slate-300">
                 Text reference (editable)
                 <Input
@@ -105,6 +106,7 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
         );
       })}
       <p className="text-xs text-slate-500 dark:text-slate-400">Text references and numeric low/high limits are editable; use a decimal point for fractional limits. Empty low/high boxes mean no default interval is supplied, so enter the interval from your analyser, including age- or sex-specific values where they differ. Leave a result empty if it was not measured.</p>
+      {values.some((v) => isResearchParameter(v.name)) && <p className="text-xs text-slate-500 dark:text-slate-400">Parameters marked * are research results. Their flag and reference columns are intentionally blank.</p>}
     </div>
   );
 }
@@ -121,13 +123,14 @@ export function LabValuesTable({ values, comment }: { values: LabValue[]; commen
         </thead>
         <tbody>
           {values.map((v) => {
-            const flag = v.flag ?? flagFor(v.value, v.low, v.high, v.normal);
+            const research = isResearchParameter(v.name);
+            const flag = research ? null : v.flag ?? flagFor(v.value, v.low, v.high, v.normal);
             return (
               <tr key={v.name} className={`border-t border-slate-200 dark:border-slate-700 ${isCellLine(v.name) ? 'font-bold' : ''}`}>
                 <td className="py-1 pr-2">{v.name}</td>
                 <td className={`whitespace-pre-wrap break-words py-1 pr-2 ${flag ? FLAG_STYLE : ''}`}>{v.value}{v.unit ? <span className="ml-1 text-xs font-normal text-slate-500">{v.unit}</span> : null}</td>
-                <td className={`py-1 pr-2 text-xs ${flag ? FLAG_STYLE : 'text-slate-500'}`}>{flag ? FLAG_WORDS[flag] : v.value.trim() && hasReference(v) ? 'Normal' : 'Not assessed'}</td>
-                <td className="py-1 pr-2 text-xs text-slate-500 dark:text-slate-400">{referenceText(v) || 'Not recorded'}</td>
+                <td className={`py-1 pr-2 text-xs ${flag ? FLAG_STYLE : 'text-slate-500'}`}>{flag ? FLAG_WORDS[flag] : !research && v.value.trim() && hasReference(v) ? 'Normal' : ''}</td>
+                <td className="py-1 pr-2 text-xs text-slate-500 dark:text-slate-400">{research ? '' : referenceText(v)}</td>
               </tr>
             );
           })}

@@ -177,6 +177,9 @@ export const LAB_PANELS: LabPanel[] = [
 /** A blood count's cell lines (white cells, red cells, platelets): shown in bold, as on the analyser's printout. */
 export const isCellLine = (name: string) => /^(WBC|RBC|PLT)$/i.test(name.trim());
 
+/** The analyser marks research parameters with *. They have no clinical flag or interval. */
+export const isResearchParameter = (name: string) => name.trim().startsWith('*');
+
 export function labPanelFor(testName: string): LabPanel | undefined {
   const wanted = testName.trim().toLowerCase();
   return LAB_PANELS.find((p) => p.test.toLowerCase() === wanted);
@@ -228,6 +231,17 @@ export const FLAG_WORDS: Record<Exclude<LabFlag, null>, string> = { H: 'High', L
 
 /** A missing reference cannot establish that a result is within its normal range. */
 export const hasReference = (v: Pick<LabValue, 'low' | 'high' | 'normal'>) => v.low != null || v.high != null || !!v.normal?.trim();
+
+/** Explicit staff action only: keep measured values and every existing/custom interval. */
+export function fillEmptyReferences(values: LabValue[], defaults: LabValue[]): LabValue[] {
+  return values.map((value) => {
+    if (isResearchParameter(value.name) || hasReference(value)) return value;
+    const template = defaults.find((row) => row.name === value.name);
+    return template && hasReference(template)
+      ? { ...value, low: template.low, high: template.high, normal: template.normal, flag: null }
+      : value;
+  });
+}
 
 /** "(3.5 - 5.1)", "(< 5.2)", "(> 1.0)", "Negative" - the reference as printed. */
 export function referenceText(v: Pick<LabValue, 'low' | 'high' | 'normal'>): string {

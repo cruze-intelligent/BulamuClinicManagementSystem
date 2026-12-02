@@ -4,6 +4,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { formatPrescriptionLine } from './clinical';
 import { documentTitle } from './document-name';
+import { isResearchParameter } from './lab-values';
 import { pesapalMerchantName } from '../services/pesapal.service';
 
 const BRAND_TEAL = '#0f766e';
@@ -622,8 +623,8 @@ const isCellLine = (name: string) => /^(WBC|RBC|PLT)$/i.test(name.trim());
 /** What a page of results is called: lab, imaging, or both. */
 const resultsKind = (labs: number, imaging: number) => (imaging && labs ? 'Laboratory and imaging results' : imaging ? 'Imaging results' : 'Laboratory results');
 
-const labReference = (v: { low: number | null; high: number | null; normal: string | null }) =>
-  v.low !== null && v.high !== null ? `(${v.low} - ${v.high})` : v.high !== null ? `(< ${v.high})` : v.low !== null ? `(> ${v.low})` : v.normal || 'Not recorded';
+const labReference = (v: { name: string; low: number | null; high: number | null; normal: string | null }) =>
+  isResearchParameter(v.name) ? '' : v.low != null && v.high != null ? `(${v.low} - ${v.high})` : v.high != null ? `(< ${v.high})` : v.low != null ? `(> ${v.low})` : v.normal ?? '';
 
 export type LabResultsPdfInput = SampleOption & {
   clinicName: string;
@@ -738,12 +739,12 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
         header();
       }
       const y = doc.y;
-      const flagged = !!v?.flag;
+      const flagged = !!v?.flag && !isResearchParameter(v.name);
       const st = statusOf(!!t.verifiedAt);
       doc.font('Helvetica').fontSize(9).fillColor(INK).text(t.testName, cols[0].x, y, { width: cols[0].w - 4 });
       doc.font(flagged ? 'Helvetica-Bold' : 'Helvetica').fillColor(flagged ? '#b91c1c' : INK).text(resultText, cols[1].x, y, { width: resultWidth });
       if (v) {
-        doc.font(flagged ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(flagged ? '#b91c1c' : MUTED).text(flagWord(v.flag) || (v.low !== null || v.high !== null || v.normal ? 'Normal' : ''), cols[2].x, y, { width: cols[2].w - 4, lineBreak: false });
+        doc.font(flagged ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(flagged ? '#b91c1c' : MUTED).text(isResearchParameter(v.name) ? '' : flagWord(v.flag) || (v.low != null || v.high != null || v.normal ? 'Normal' : ''), cols[2].x, y, { width: cols[2].w - 4, lineBreak: false });
         doc.font('Helvetica').fontSize(8.5).fillColor(INK).text(labReference(v), cols[3].x, y, { width: cols[3].w - 4, lineBreak: false, ellipsis: true });
         doc.text(v.unit ?? '', cols[4].x, y, { width: cols[4].w - 4, lineBreak: false, ellipsis: true });
       }
@@ -778,8 +779,9 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
         const cellLine = isCellLine(v.name);
         if (cellLine && index > 0) doc.y += 3;
         const y = doc.y;
-        const flagged = !!v.flag;
-        const cells = [v.name, v.value, flagWord(v.flag) || (v.low !== null || v.high !== null || v.normal ? 'Normal' : ''), labReference(v), v.unit ?? ''];
+        const research = isResearchParameter(v.name);
+        const flagged = !!v.flag && !research;
+        const cells = [v.name, v.value, research ? '' : flagWord(v.flag) || (v.low != null || v.high != null || v.normal ? 'Normal' : ''), labReference(v), v.unit ?? ''];
         const rowHeight = Math.max(10.2, ...cells.map((cell, i) => {
           const red = flagged && (i === 1 || i === 2);
           const bold = red || (cellLine && i !== 2);

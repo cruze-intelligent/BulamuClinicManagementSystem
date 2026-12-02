@@ -190,7 +190,7 @@ describe('a result entered value by value', () => {
     const print = () => app.inject({ method: 'GET', url: `/lab/${test.id}/results/pdf`, headers: authHeader(users.DOCTOR.token) });
     const emptyReference = await print();
     expect(emptyReference.statusCode).toBe(200);
-    expect(pdfText(emptyReference.rawPayload)).toContain('Not recorded');
+    expect(pdfText(emptyReference.rawPayload)).not.toMatch(/Not recorded|Not assessed|No reference/);
     expect((await save([{ ...base, low: 3.65, high: 5.15 }])).statusCode).toBe(200);
     const list = await app.inject({ method: 'GET', url: `/lab/clinic/${clinic.id}`, headers: authHeader(users.LAB_TECH.token) });
     expect(list.json().tests.find((row: { id: string }) => row.id === test.id).values[0]).toMatchObject({ name: 'RBC', value: '4.8', low: 3.65, high: 5.15 });

@@ -4,6 +4,11 @@ import { groupResults, imagingItem, labItem, printUrl } from './results';
 const lab = (id: string, patch: Record<string, unknown> = {}) => ({ id, patientId: 'p1', testName: 'Malaria blood smear (B/S)', results: 'No parasites seen', status: 'COMPLETED', createdAt: '2026-11-19T07:00:00Z', resultedAt: '2026-11-19T08:00:00Z', verifiedAt: null, patient: { name: 'Achieng Mary' }, ...patch });
 
 describe('the Results section', () => {
+  it('does not count intentionally blank research references as missing or apply research flags', () => {
+    const item = labItem(lab('cbc', { values: [{ name: 'RBC', value: '4.5', low: 3.8, high: 5.1 }, { name: '*GLR', value: '0.52', low: null, high: null, flag: 'H' }] }));
+    expect(item?.summary).toBe('2 values');
+    expect(item?.flagged).toBe(0);
+  });
   it('does not claim that RBC values without recorded references are within range', () => {
     const item = labItem(lab('cbc', { values: [{ name: 'RBC', value: '4.5', low: null, high: null }, { name: 'HGB', value: '12.2', low: 11.5, high: 15 }] }));
     expect(item?.summary).toBe('2 values, 1 without reference ranges');

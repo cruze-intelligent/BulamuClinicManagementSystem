@@ -47,6 +47,17 @@ npm test --workspace=apps/frontend   # Vitest + Testing Library for logic-bearin
 
 CI (`.github/workflows/ci.yml`) runs type-checking, both test suites, and both production builds on every push.
 
+### Clinical report and update acceptance checks
+
+Before merging to `ras` (which deploys production), require a passing full CI run for the exact commit and inspect a generated sample PDF as well as the desktop and mobile form. Test the client's reported case, not only whether the page renders.
+
+- CBC parameters marked `*` are research results: retain the measured value and unit, with blank flag and reference columns. Never print interface placeholders such as “Not assessed”, “Not recorded” or “No reference” in those columns. A clinical result without a saved interval also keeps those columns blank; it must not be labelled Normal.
+- Keep editing guidance outside the clinical result table and printed document. Preserve saved results, custom ranges, draft recovery and verification/amendment permissions. Filling empty template ranges is an explicit staff action followed by clinical review; never backfill verified records silently.
+- Exercise reference editing, decimals, save/reopen, correction and amendment, both individual and combined PDFs, research-only results, custom/missing ranges and age/sex variants. Keep regression tests for the supplied examples.
+- Check printing with a blocked popup, unavailable PDF viewer and failed print dialog. Provide a named PDF download and useful recovery guidance without clearing local work.
+- Every deployed build must publish its matching version marker. Pending update notices remain visible; checks run on load, reconnect, return to the app and periodically while visible. Users save work before refreshing; if needed they close and reopen Bulamu while online, retaining site data and unsynced drafts.
+- After deployment, confirm the frontend marker, backend release, database connection and relevant live assets. Report any remaining limitation separately from successful checks.
+
 ## Core Capabilities
 
 - Facility authorization from the admin Facility Management console

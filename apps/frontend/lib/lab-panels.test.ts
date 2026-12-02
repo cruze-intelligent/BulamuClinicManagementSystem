@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { LAB_PANELS, blankValues, flagFor, labPanelFor, referenceText } from './lab-panels';
+import { LAB_PANELS, blankValues, fillEmptyReferences, flagFor, labPanelFor, referenceText } from './lab-panels';
 import { LAB_TESTS_CATALOG } from './lab-tests-catalog';
 
 describe('lab results entered value by value', () => {
+  it('does not fill adult CBC intervals for a child or sex-specific intervals for an unknown sex', () => {
+    const cbc = labPanelFor('Complete blood count (CBC)')!;
+    const values = [{ name: 'RBC', value: '4.2', low: null, high: null }, { name: '*GLR', value: '0.5', low: null, high: null }];
+    expect(fillEmptyReferences(values, blankValues(cbc, 'FEMALE', 10))).toEqual(values);
+    expect(fillEmptyReferences(values, blankValues(cbc, null, 40))).toEqual(values);
+  });
   it('has a template for the multi-value tests on the lab list, each named as the list names it', () => {
     for (const name of ['Complete blood count (CBC)', 'Renal function tests (urea, creatinine, electrolytes)', 'Liver function tests (LFTs)', 'Lipid profile', 'Urinalysis', 'Thyroid function tests (TFTs)']) {
       expect(labPanelFor(name), name).toBeTruthy();

@@ -9,6 +9,9 @@
 export type LabFlag = 'H' | 'L' | 'A' | null;
 export type LabValue = { name: string; value: string; unit: string | null; low: number | null; high: number | null; normal: string | null; flag: LabFlag };
 
+/** The analyser's starred research parameters are reported without clinical ranges or flags. */
+export const isResearchParameter = (name: string) => name.trim().startsWith('*');
+
 const MAX_VALUES = 60;
 const MAX_VALUE_LENGTH = 1000;
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -53,10 +56,11 @@ export function parseLabValues(input: unknown): { values: LabValue[] | null } | 
     const value = text(r.value, MAX_VALUE_LENGTH);
     if (!name) return { error: 'Each value needs its name' };
     if (!value) continue;
-    const low = num(r.low);
-    const high = num(r.high);
+    const research = isResearchParameter(name);
+    const low = research ? null : num(r.low);
+    const high = research ? null : num(r.high);
     if (low !== null && high !== null && low > high) return { error: `The reference range for ${name} runs the wrong way (${low} - ${high})` };
-    const normal = text(r.normal, 40) || null;
+    const normal = research ? null : text(r.normal, 40) || null;
     values.push({ name, value, unit: text(r.unit, 20) || null, low, high, normal, flag: flagFor(value, low, high, normal) });
   }
   return { values };
@@ -64,7 +68,7 @@ export function parseLabValues(input: unknown): { values: LabValue[] | null } | 
 
 /** The result in one line per value, for places that show text (notifications, older screens). */
 export function summariseValues(values: LabValue[], comment?: string | null): string {
-  const lines = values.map((v) => `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ''}${v.flag ? ` (${FLAG_WORDS[v.flag]})` : ''}`);
+  const lines = values.map((v) => `${v.name}: ${v.value}${v.unit ? ` ${v.unit}` : ''}${v.flag && !isResearchParameter(v.name) ? ` (${FLAG_WORDS[v.flag]})` : ''}`);
   if (comment) lines.push(`Comment: ${comment}`);
   return lines.join('\n');
 }

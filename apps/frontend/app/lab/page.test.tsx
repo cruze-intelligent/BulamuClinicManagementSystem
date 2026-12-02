@@ -57,7 +57,7 @@ describe('CBC entry and correction screens', () => {
     state.tests = [cbc({ status: 'COMPLETED', results: 'RBC: 4.8', values: [{ name: 'RBC', value: '4.8', low: null, high: null }] })];
     render(<LabPage />);
     fireEvent.click(screen.getByRole('button', { name: /^Awaiting verification/ }));
-    await screen.findByText('Not recorded');
+    await screen.findByText(/Reference ranges are blank for RBC/);
     fireEvent.click(screen.getByRole('button', { name: 'Edit result and references' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'RBC lowest normal' }), { target: { value: '3.65' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'RBC highest normal' }), { target: { value: '5.15' } });
@@ -82,6 +82,26 @@ describe('CBC entry and correction screens', () => {
     await act(async () => { state.changed(); });
     await screen.findByText('Updated Patient');
     expect(screen.getByRole('textbox', { name: 'RBC lowest normal' })).toHaveValue('3.45');
+  });
+
+  it('fills an older male CBC only when staff ask, keeping custom ranges and research rows', async () => {
+    state.tests = [cbc({ status: 'COMPLETED', results: 'RBC: 5.11', patient: { name: 'Test Patient', phone: '', sex: 'MALE' }, values: [
+      { name: 'RBC', value: '5.11', low: null, high: null },
+      { name: 'HGB', value: '18.4', low: 12.8, high: 17.2 },
+      { name: '*GLR', value: '1.35', low: null, high: null },
+    ] })];
+    render(<LabPage />);
+    fireEvent.click(screen.getByRole('button', { name: /^Awaiting verification/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit result and references' }));
+    expect(screen.getByLabelText('RBC lowest normal')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Fill empty references from template' }));
+    expect(screen.getByLabelText('RBC lowest normal')).toHaveValue('4.3');
+    expect(screen.getByLabelText('RBC highest normal')).toHaveValue('5.8');
+    expect(screen.getByLabelText('RBC result')).toHaveValue('5.11');
+    expect(screen.getByLabelText('HGB lowest normal')).toHaveValue('12.8');
+    expect(screen.getByLabelText('HGB highest normal')).toHaveValue('17.2');
+    expect(screen.getByLabelText('*GLR result')).toHaveValue('1.35');
+    expect(screen.queryByLabelText('*GLR lowest normal')).toBeNull();
   });
 
   it('explains why verified references are locked for a lab user without amendment permission', async () => {

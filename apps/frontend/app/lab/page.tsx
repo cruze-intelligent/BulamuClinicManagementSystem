@@ -25,7 +25,7 @@ import { calculateAgeYears } from '@/lib/age';
 import { LAB_TESTS_CATALOG, LAB_TEST_GROUPS, findLabTest } from '@/lib/lab-tests-catalog';
 import { formatDayTime } from '@/lib/time';
 import { openPdfWithAuth } from '@/lib/download';
-import { blankValues, labPanelFor, type LabValue } from '@/lib/lab-panels';
+import { blankValues, fillEmptyReferences, hasReference, isResearchParameter, labPanelFor, type LabValue } from '@/lib/lab-panels';
 import { LabValuesForm, LabValuesTable } from '@/components/lab-values';
 import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/drafts';
@@ -240,7 +240,11 @@ function LabTestCard({
     : panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : []);
   const [values, setValues] = useState<LabValue[]>(startValues);
   const [comment, setComment] = useState(test.comment ?? '');
+  const [referenceRevision, setReferenceRevision] = useState(0);
   const byValue = !!panel;
+  const defaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : [];
+  const canFillReferences = values.some((value) => !isResearchParameter(value.name) && !hasReference(value) && defaults.some((row) => row.name === value.name && hasReference(row)));
+  const missingSavedReferences = (test.values ?? []).filter((value) => !isResearchParameter(value.name) && !hasReference(value)).map((value) => value.name);
   // Device-cached cards can receive fresher patient details/results after mounting.
   // Take the current snapshot when editing starts; never overwrite an open draft.
   const openEditor = (nextMode: 'enter' | 'amend') => {
@@ -371,6 +375,7 @@ function LabTestCard({
               ? canVerify ? 'This verified result is read-only. Choose Amend result and references to make a correction with a reason; it will need verification again.' : 'This verified result is read-only. A clinician, facility administrator or authorised lab supervisor can amend the result and reference ranges.'
               : canEnter ? 'This is the saved result. Choose Edit result and references to change a value or fill an empty reference range.' : 'This is the saved result. Ask the laboratory to correct a value or reference range.'}
           </p>
+          {canEnter && missingSavedReferences.length > 0 && <p className="mt-2 text-xs text-amber-800 print:hidden dark:text-amber-300">Reference ranges are blank for {missingSavedReferences.join(', ')}. {verified ? 'Use Amend result and references if you are authorised' : 'Use Edit result and references'} to review and enter the appropriate intervals before issuing a corrected report.</p>}
         </div>
       )}
 
@@ -404,7 +409,11 @@ function LabTestCard({
                   {' '}Decimal points are accepted.
                 </p>
               )}
-              <LabValuesForm idPrefix={`value-${test.id}`} values={values} onChange={setValues} />
+              {canFillReferences && <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <Button type="button" size="sm" variant="outline" onClick={() => { setValues((current) => fillEmptyReferences(current, defaults)); setReferenceRevision((revision) => revision + 1); }}>Fill empty references from template</Button>
+                <p className="text-xs text-slate-600 dark:text-slate-400">Review template ranges for age, sex and analyser before saving. Existing ranges are kept.</p>
+              </div>}
+              <LabValuesForm key={referenceRevision} idPrefix={`value-${test.id}`} values={values} onChange={setValues} />
               <Label htmlFor={`comment-${test.id}`}>Comment <span className="font-normal text-slate-500">(optional)</span></Label>
               <Textarea id={`comment-${test.id}`} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="e.g. Microcytic picture - suggest iron studies" maxLength={1000} />
             </>

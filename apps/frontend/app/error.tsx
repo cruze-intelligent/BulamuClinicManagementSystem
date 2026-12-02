@@ -35,6 +35,7 @@ export default function PageError({ error, reset }: { error: Error & { digest?: 
             ? 'Refresh to load the latest version. Anything saved on this device is kept.'
             : 'Something went wrong while opening it. Refreshing usually fixes this - anything saved on this device is kept.'}
         </p>
+        <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">If refreshing does not help, close all Bulamu tabs or the installed app and reopen it while online. Keep site data and the app installed until all work has synced.</p>
         <div className="mt-4 flex justify-center gap-2">
           <button
             type="button"

@@ -83,7 +83,6 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   return (
     <>
       <PwaRuntime showWidget={showSidebar} />
-      <UpdateNotice />
       {showSidebar && <ResultAlerts />}
       {showSidebar && <OnboardingTour />}
       {showSidebar && <Sidebar />}
@@ -109,6 +108,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             : ''
         }
       >
+        <UpdateNotice belowMobileHeader={showSidebar} />
         {showSidebar && <TrialBanner />}
         {children}
       </div>

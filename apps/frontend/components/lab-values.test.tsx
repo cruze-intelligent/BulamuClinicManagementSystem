@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { blankValues, labPanelFor, type LabValue } from '@/lib/lab-panels';
+import { blankValues, isResearchParameter, labPanelFor, type LabValue } from '@/lib/lab-panels';
 import { LabValuesForm, LabValuesTable } from './lab-values';
 
 afterEach(cleanup);
@@ -15,7 +15,7 @@ describe('lab reference editing', () => {
   it.each([['FEMALE', 45], ['MALE', 45], ['FEMALE', 10], [null, 45]] as const)('allows every CBC reference, including RBC indices, to be edited for %s age %s', (sex, age) => {
     const values = blankValues(labPanelFor('Complete blood count (CBC)')!, sex, age);
     render(<EditableLabValues initialValues={values} />);
-    for (const row of values) {
+    for (const row of values.filter((value) => !isResearchParameter(value.name))) {
       const low = screen.getByLabelText(`${row.name} lowest normal`);
       const high = screen.getByLabelText(`${row.name} highest normal`);
       expect(low).toBeEnabled();
@@ -38,11 +38,36 @@ describe('lab reference editing', () => {
     expect(low).toHaveValue('3.65');
   });
 
-  it('shows a missing saved reference explicitly without calling the result normal', () => {
+  it('leaves a missing saved reference and flag blank without printing placeholders or calling it normal', () => {
     render(<LabValuesTable values={[{ name: 'RBC', value: '4.8', low: null, high: null }]} />);
-    expect(screen.getByText('Not recorded')).toBeVisible();
-    expect(screen.getByText('Not assessed')).toBeVisible();
+    const cells = within(screen.getByRole('row', { name: /RBC/ })).getAllByRole('cell');
+    expect(cells[1]).toHaveTextContent('4.8');
+    expect(cells[2]).toBeEmptyDOMElement();
+    expect(cells[3]).toBeEmptyDOMElement();
+    expect(screen.queryByText(/Not recorded|Not assessed|No reference/)).toBeNull();
     expect(screen.queryByText('Normal')).toBeNull();
+  });
+
+  it('keeps all starred research values but leaves their flag and reference cells blank, even for older saved ranges', () => {
+    const research = blankValues(labPanelFor('Complete blood count (CBC)')!, 'FEMALE', 45)
+      .filter((row) => isResearchParameter(row.name)).map((row) => ({ ...row, value: '15.2', low: 0, high: 1, flag: 'H' as const }));
+    render(<LabValuesTable values={research} />);
+    expect(research).toHaveLength(8);
+    for (const row of research) {
+      const cells = within(screen.getByText(row.name).closest('tr')!).getAllByRole('cell');
+      expect(cells[1]).toHaveTextContent('15.2');
+      expect(cells[2]).toBeEmptyDOMElement();
+      expect(cells[3]).toBeEmptyDOMElement();
+    }
+  });
+
+  it('allows research measurements while keeping research range controls and flags absent', () => {
+    render(<EditableLabValues initialValues={[{ name: '*GLR', value: '0.52', low: null, high: null }]} />);
+    fireEvent.change(screen.getByLabelText('*GLR result'), { target: { value: '0.61' } });
+    expect(screen.getByLabelText('*GLR result')).toHaveValue('0.61');
+    expect(screen.queryByLabelText('*GLR lowest normal')).toBeNull();
+    expect(screen.queryByLabelText('*GLR highest normal')).toBeNull();
+    expect(screen.queryByText(/Not assessed|Not recorded|No reference|^Normal$/)).toBeNull();
   });
 
   it('lets the lab edit and clear text references without replacing them with numeric inputs', () => {

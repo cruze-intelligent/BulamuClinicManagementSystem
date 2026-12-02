@@ -61,14 +61,16 @@ function showInTab(tab: Window, blob: Blob, fileName: string, isPdf: boolean) {
   doc.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title>
 <style>
   html, body { margin: 0; height: 100%; background: #e2e8f0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-  header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #0f766e; color: #fff; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; gap: 8px; padding: 8px 12px; background: #0f766e; color: #fff; }
   header h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  header #print-status { max-width: 32vw; margin: 0; font-size: 12px; }
+  header #print-status { flex: 1 0 100%; order: 4; margin: 0; font-size: 12px; }
+  header #print-status:empty { display: none; }
   header button, header a { font: inherit; font-size: 14px; font-weight: 600; color: #0f766e; background: #fff; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; text-decoration: none; }
-  main { position: absolute; inset: 46px 0 0 0; display: flex; justify-content: center; overflow: auto; }
+  main { flex: 1; min-height: 0; display: flex; justify-content: center; overflow: auto; }
   iframe { width: 100%; height: 100%; border: 0; background: #fff; }
   img { max-width: 100%; margin: 16px auto; box-shadow: 0 1px 6px rgba(0,0,0,.2); background: #fff; }
-  @media print { html, body { height: auto; background: #fff; } header { display: none; } main { position: static; inset: auto; display: block; overflow: visible; height: 100%; } img { max-width: 100%; margin: 0; box-shadow: none; } }
+  @media print { html, body { height: auto; background: #fff; display: block; } header { display: none; } main { display: block; overflow: visible; height: 100%; } img { max-width: 100%; margin: 0; box-shadow: none; } }
 </style></head><body><header><h1></h1><p id="print-status" role="status"></p><button type="button" id="print">Print</button><a id="download">Download</a></header><main></main></body></html>`);
   doc.close();
   // A copy of the document that belongs to this tab: it lasts as long as the tab is open.
@@ -100,11 +102,15 @@ function showInTab(tab: Window, blob: Blob, fileName: string, isPdf: boolean) {
     main.appendChild(frame);
     frame.src = url;
     printButton.addEventListener('click', () => {
+      printStatus.textContent = 'If no print dialog opens, choose Download, then open the saved PDF in a PDF reader and print it.';
       try {
-        frame.contentWindow?.focus();
-        frame.contentWindow?.print();
+        if (!frame.contentWindow) throw new Error('PDF viewer unavailable');
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
       } catch {
-        tab.print();
+        // Printing the wrapper page can produce a blank sheet in browsers that
+        // refuse to print their embedded PDF viewer. Keep the PDF download usable.
+        printStatus.textContent = 'This browser could not open the print dialog. Choose Download, then open the saved PDF in a PDF reader and print it.';
       }
     });
   } else {

@@ -24,6 +24,10 @@ jobs:
           NEXT_PUBLIC_COMPANY_URL: https://cruzeintelligentsystems.com
         run: npm run build --workspace=apps/frontend
 
+      - name: Verify frontend update marker
+        run: |
+          node -e "const fs = require('fs'); const release = JSON.parse(fs.readFileSync('apps/frontend/out/version.json', 'utf8')).release; if (release !== process.env.GITHUB_SHA.slice(0, 12)) throw new Error('Frontend update marker does not match this release'); console.log('Frontend update marker verified: ' + release)"
+
       - name: Deploy to Hostinger
         env:
           SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
@@ -104,6 +108,17 @@ jobs:
     runs-on: ubuntu-latest
     needs: [deploy-frontend, deploy-render]
     steps:
+      - name: Confirm the frontend update marker is live
+        run: |
+          want="${GITHUB_SHA::12}"
+          got=""
+          for i in $(seq 1 12); do
+            got=$(curl -fsS -m 30 "https://bulamu.site/version.json?deploy=${GITHUB_SHA}&check=${i}" | jq -r '.release // empty' 2>/dev/null || true)
+            if [ "$got" = "$want" ]; then echo "Frontend is serving $want and its update marker"; break; fi
+            sleep 5
+          done
+          [ "$got" = "$want" ] || { echo "::error::Frontend update marker is not serving $want. Existing devices cannot reliably detect this release."; exit 1; }
+
       # Render deploys from git on its own; this waits until it is really
       # serving the commit just pushed, and fails loudly if it never does.
       - name: Confirm Render is running this commit
