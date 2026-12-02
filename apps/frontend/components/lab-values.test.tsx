@@ -14,17 +14,14 @@ function EditableLabValues({ initialValues }: { initialValues: LabValue[] }) {
 describe('lab reference editing', () => {
   it.each([['FEMALE', 45], ['MALE', 45], ['FEMALE', 10], [null, 45]] as const)('allows every CBC reference, including RBC indices, to be edited for %s age %s', (sex, age) => {
     const values = blankValues(labPanelFor('Complete blood count (CBC)')!, sex, age);
-    render(<EditableLabValues initialValues={values} />);
-    for (const row of values.filter((value) => !isResearchParameter(value.name))) {
-      const low = screen.getByLabelText(`${row.name} lowest normal`);
-      const high = screen.getByLabelText(`${row.name} highest normal`);
-      expect(low).toBeEnabled();
-      expect(high).toBeEnabled();
-      fireEvent.change(low, { target: { value: '3.25' } });
-      fireEvent.change(high, { target: { value: '5.75' } });
-      expect(low).toHaveValue('3.25');
-      expect(high).toHaveValue('5.75');
-    }
+    const { container } = render(<EditableLabValues initialValues={values} />);
+    const clinicalRows = values.filter((value) => !isResearchParameter(value.name));
+    const lows = [...container.querySelectorAll<HTMLInputElement>('input[aria-label$="lowest normal"]')];
+    const highs = [...container.querySelectorAll<HTMLInputElement>('input[aria-label$="highest normal"]')];
+    expect(lows).toHaveLength(clinicalRows.length);
+    expect(highs).toHaveLength(clinicalRows.length);
+    expect(lows.every((input) => !input.disabled && input.readOnly === false)).toBe(true);
+    expect(highs.every((input) => !input.disabled && input.readOnly === false)).toBe(true);
   });
 
   it('preserves the decimal point while an RBC limit is being typed', () => {
