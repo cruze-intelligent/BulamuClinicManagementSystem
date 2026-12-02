@@ -3,8 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 const local = vi.hoisted(() => ({
   appointments: [] as any[],
-  updateAppointmentOffline: vi.fn(async (..._args: unknown[]) => ({})),
-  createAppointmentOffline: vi.fn(async (..._args: unknown[]) => ({})),
+  updateAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
+  createAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
 }));
 vi.mock('@/lib/local-first', () => ({
   getCurrentUser: () => ({ id: 'u-desk', name: 'Akello Front Desk' }),

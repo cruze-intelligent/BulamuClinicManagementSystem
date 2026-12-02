@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); auth.operator = true; auth.replace.mockClear(); vi.
 
 describe('dedicated system health page', () => {
   it('loads directly without requesting platform analytics', async () => {
-    const fetcher = vi.fn(async (_url: string) => ({ ok: true, json: async () => ({ success: true, system: systemReport }) }));
+    const fetcher = vi.fn(async (url: string) => ({ ok: url.endsWith('/super-admin/system'), json: async () => ({ success: true, system: systemReport }) }));
     vi.stubGlobal('fetch', fetcher);
     render(<SystemPage />);
     expect(screen.getByRole('heading', { name: 'System health' })).toBeVisible();

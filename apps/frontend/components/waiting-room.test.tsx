@@ -4,8 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 const local = vi.hoisted(() => ({
   appointments: [] as any[],
   patients: [] as any[],
-  updateAppointmentOffline: vi.fn(async (..._args: unknown[]) => ({})),
-  createAppointmentOffline: vi.fn(async (..._args: unknown[]) => ({})),
+  updateAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
+  createAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
 }));
 vi.mock('@/lib/local-first', () => ({
   getCurrentClinicId: () => 'c1',

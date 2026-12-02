@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Ban, ClipboardCheck, History, Minus, PackagePlus, Pencil, Plus, Search, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -121,8 +121,8 @@ export default function InventoryPage() {
     setPanel({ item, mode });
   };
 
-  const now = useMemo(() => new Date(), [medicines]);
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([f]) => [f, medicines.filter((m) => matchesFilter(m, f, '', now)).length])), [medicines, now]);
+  const now = new Date();
+  const counts = Object.fromEntries(FILTERS.map(([f]) => [f, medicines.filter((m) => matchesFilter(m, f, '', now)).length]));
   const shown = medicines.filter((m) => matchesFilter(m, filter, search, now));
 
   return (

@@ -10,7 +10,10 @@ const local = vi.hoisted(() => {
     store,
     listInventory: async () => [...store.values()].filter((m) => !m.deletedAt),
     cache: async (items: any[]) => {
-      for (const m of items) (m.deletedAt ? store.delete(m.id) : store.set(m.id, m));
+      for (const m of items) {
+        if (m.deletedAt) store.delete(m.id);
+        else store.set(m.id, m);
+      }
       emit();
     },
     replace: async (_clinicId: string, items: any[]) => {

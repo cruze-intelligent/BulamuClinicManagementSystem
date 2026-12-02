@@ -36,6 +36,8 @@ jobs:
           SSH_USER: ${{ secrets.HOSTINGER_USERNAME }}
           REMOTE_DIR: ${{ secrets.HOSTINGER_REMOTE_DIR }}
         run: |
+          latest=$(git ls-remote --exit-code origin refs/heads/ras | awk '{print $1}')
+          [ "$latest" = "$GITHUB_SHA" ] || { echo "::error::Refusing to publish an older release over the current ras commit."; exit 1; }
           mkdir -p ~/.ssh
           echo "$SSH_KEY" > ~/.ssh/hostinger_key
           chmod 600 ~/.ssh/hostinger_key

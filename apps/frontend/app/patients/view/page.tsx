@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -87,15 +87,7 @@ function PatientHistoryContent() {
   const [portalEmail, setPortalEmail] = useState('');
   const [creatingPortalAccount, setCreatingPortalAccount] = useState(false);
 
-  useEffect(() => {
-    if (patientId) {
-      fetchPatientHistory();
-      fetchDocuments();
-      fetchPortalAccount();
-    }
-  }, [patientId]);
-
-  const fetchPortalAccount = async () => {
+  const fetchPortalAccount = useCallback(async () => {
     const token = localStorage.getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/portal-account`, {
@@ -106,7 +98,7 @@ function PatientHistoryContent() {
     } catch (error) {
       console.error(error);
     }
-  };
+  }, [patientId]);
 
   const handleResendInvitation = async () => {
     setResendingInvite(true);
@@ -150,7 +142,7 @@ function PatientHistoryContent() {
     }
   };
 
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     const token = localStorage.getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/documents`, {
@@ -163,7 +155,7 @@ function PatientHistoryContent() {
     } finally {
       setDocumentsLoading(false);
     }
-  };
+  }, [patientId]);
 
   const handleUploadDocument = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -262,7 +254,7 @@ function PatientHistoryContent() {
     }
   };
 
-  const fetchPatientHistory = async () => {
+  const fetchPatientHistory = useCallback(async () => {
     const token = localStorage.getItem('token');
     const headers = { Authorization: `Bearer ${token}` };
 
@@ -291,7 +283,15 @@ function PatientHistoryContent() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [patientId]);
+
+  useEffect(() => {
+    if (patientId) {
+      void fetchPatientHistory();
+      void fetchDocuments();
+      void fetchPortalAccount();
+    }
+  }, [patientId, fetchPatientHistory, fetchDocuments, fetchPortalAccount]);
 
   const [rhErrors, setRhErrors] = useState<Record<string, string>>({});
 
@@ -513,6 +513,11 @@ function PatientHistoryContent() {
 
             {showRhForm && (
               <form onSubmit={handleAddReproductiveHealth} className="space-y-3 mb-6 border-b pb-6">
+                {Object.keys(rhErrors).length > 0 && (
+                  <div role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300">
+                    {Object.entries(rhErrors).map(([field, message]) => <p key={field}>{message}</p>)}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="lmp">Last Menstrual Period</Label>

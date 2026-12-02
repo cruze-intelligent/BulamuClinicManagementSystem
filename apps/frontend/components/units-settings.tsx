@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Building2, Pencil, Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -36,7 +36,7 @@ export function UnitsSettings({ clinicId, isAdmin }: { clinicId: string; isAdmin
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const data = await call(`/departments?clinicId=${clinicId}`);
       setUnits(data.departments);
@@ -47,9 +47,9 @@ export function UnitsSettings({ clinicId, isAdmin }: { clinicId: string; isAdmin
     } finally {
       setLoaded(true);
     }
-  };
+  }, [clinicId]);
 
-  useEffect(() => { void load(); }, [clinicId]);
+  useEffect(() => { void load(); }, [load]);
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);

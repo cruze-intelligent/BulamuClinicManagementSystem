@@ -57,6 +57,8 @@ Before merging to `ras` (which deploys production), require a passing full CI ru
 - Check printing with a blocked popup, unavailable PDF viewer and failed print dialog. Provide a named PDF download and useful recovery guidance without clearing local work.
 - Every deployed build must publish its matching version marker. Pending update notices remain visible; checks run on load, reconnect, return to the app and periodically while visible. Users save work before refreshing; if needed they close and reopen Bulamu while online, retaining site data and unsynced drafts.
 - After deployment, confirm the frontend marker, backend release, database connection and relevant live assets. Report any remaining limitation separately from successful checks.
+- Before publishing frontend files, the deployment checks that its commit is still the current `ras` commit. Re-running an older workflow must never replace a newer release.
+- Keep the Prisma CLI and client on the same version. Security overrides for `@prisma/config` pin patched `effect` and `deepmerge-ts` dependencies while retaining Prisma 6; validate generation, builds, database tests and migrations before changing or removing them.
 
 ## Core Capabilities
 

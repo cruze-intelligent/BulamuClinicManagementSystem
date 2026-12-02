@@ -17,6 +17,20 @@
     "setup:local": "npm run prisma:generate && npm run db:migrate && npm run seed",
     "postinstall": "npm run prisma:generate"
   },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.1"
+    },
+    "@tailwindcss/oxide": {
+      "tar": "8.1.0"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    },
+    "postcss": "8.5.34",
+    "vite": "8.4.1"
+  },
   "engines": {
     "node": ">=22.19.0"
   }
