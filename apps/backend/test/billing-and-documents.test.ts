@@ -208,7 +208,9 @@ describe("subscription payments - Bulamu's own billing", () => {
     expect(text).toContain('Cruze Intelligent Systems (U) Ltd');
     expect(text).toContain('track-confirm');
     expect(text).toMatch(/Paid to\s*Cruze Intelligent Systems \(U\) Ltd/);
-    expect(text).toMatch(/\d{1,2} \w+ 2026 to \d{1,2} \w+ 2026/);
+    // Compare with this payment's stored dates, including periods across New Year.
+    const receiptDate = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Kampala' });
+    expect(text).toContain(`${receiptDate(paid.periodStart!)} to ${receiptDate(paid.periodEnd!)}`);
   });
 
   it("can't be used on another facility's order", async () => {
