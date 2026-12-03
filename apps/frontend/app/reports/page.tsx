@@ -1,5 +1,7 @@
 'use client';
 
+import { ChartBoard } from '@/components/chart-board';
+
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Download, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -172,18 +174,22 @@ export default function ReportsPage() {
                   <Stat label="Appointments booked" value={monthly.totalAppointments} />
                   <Stat label="Money received (UGX)" value={Math.round(monthly.revenue)} tone="good" />
                 </div>
-                <Panel title="Most common diagnoses" note="Primary diagnoses of the month's visits, counted by ICD-10 code.">
-                  <CountTable
-                    head={['Diagnosis', 'ICD-10', 'Visits']}
-                    rows={monthly.topDiagnoses.map((d) => [d.diagnosis, d.icd10Code ?? '-', d._count.diagnosis])}
-                    empty="No diagnoses recorded this month."
-                  />
-                </Panel>
-                {!!monthly.byUnit?.length && (
-                  <Panel title="Visits by unit" note="Booked: appointments in the unit this month. Seen: visits recorded there.">
-                    <div data-testid="visits-by-unit"><CountTable head={['Unit', 'Booked', 'Seen']} rows={monthly.byUnit.map((u) => [u.name, u.appointments, u.visits])} /></div>
-                  </Panel>
-                )}
+                <ChartBoard scope="facility-monthly-report" layout="list" items={[
+                  {
+                    id: "diagnoses", title: "Most common diagnoses", category: "Diagnoses", activity: "Diagnoses", score: monthly.totalConsultations, content: (<Panel title="Most common diagnoses" note="Primary diagnoses of the month's visits, counted by ICD-10 code.">
+                      <CountTable
+                        head={['Diagnosis', 'ICD-10', 'Visits']}
+                        rows={monthly.topDiagnoses.map((d) => [d.diagnosis, d.icd10Code ?? '-', d._count.diagnosis])}
+                        empty="No diagnoses recorded this month."
+                      />
+                    </Panel>)
+                  },
+                  ...(monthly.byUnit?.length ? [{
+                    id: "units", title: "Visits by unit", category: "Patient attendance", activity: "Patient attendance", score: monthly.totalAppointments, content: (<Panel title="Visits by unit" note="Booked: appointments in the unit this month. Seen: visits recorded there.">
+                      <div data-testid="visits-by-unit"><CountTable head={['Unit', 'Booked', 'Seen']} rows={monthly.byUnit.map((u) => [u.name, u.appointments, u.visits])} /></div>
+                    </Panel>)
+                  }] : [])
+                ]} />
               </>
             )}
 
@@ -205,52 +211,62 @@ export default function ReportsPage() {
                     <Stat label="Re-attendances" value={hmis.section1_attendance.reAttenders} />
                   </div>
                 </Panel>
-                {hmis.section1_attendance.byAgeCohortAndGender && (
-                  <Panel title="1. Outpatient attendance by age and sex" note="Patients with a date of birth recorded.">
-                    <CountTable
-                      head={['Age group', 'Female', 'Male', 'Not recorded', 'Total']}
-                      rows={Object.entries(hmis.section1_attendance.byAgeCohortAndGender as Record<string, { male: number; female: number; other: number }>).map(([cohort, c]) => [cohort, c.female, c.male, c.other, c.female + c.male + c.other])}
-                      minWidth="24rem"
-                    />
-                  </Panel>
-                )}
-                <Panel title="2. Epidemic-prone diseases" note="Cases among the month's visits.">
-                  <CountTable head={['Condition', 'Cases']} rows={hmis.section2_epidemicSurveillance.map((r: { condition: string; cases: number }) => [r.condition, r.cases])} />
-                </Panel>
-                <Panel title="3. Essential medicines">
-                  <div className="grid grid-cols-2 gap-3">
-                    <Stat label="Medicines tracked" value={hmis.section3_essentialMedicines.totalTracked} />
-                    <Stat label="Low or out of stock" value={hmis.section3_essentialMedicines.stockOutAlerts} tone={hmis.section3_essentialMedicines.stockOutAlerts ? 'warn' : undefined} />
-                  </div>
-                  {hmis.section3_essentialMedicines.lowStockList?.length > 0 && (
-                    <ul className="mt-3 space-y-1">
-                      {hmis.section3_essentialMedicines.lowStockList.map((m: { name: string; currentQuantity: number; reorderLevel: number }) => (
-                        <li key={m.name} className="flex items-start gap-1.5 text-sm text-rose-800 dark:text-rose-300">
-                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{m.name}: {m.currentQuantity} left (reorder at {m.reorderLevel})
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </Panel>
-                <div className="grid gap-5 md:grid-cols-2">
-                  <Panel title="4. Family planning" note={`${hmis.section4_familyPlanning.totalRecorded} records this month.`}>
-                    <CountTable head={['Method', 'Clients']} rows={Object.entries(hmis.section4_familyPlanning.byMethod as Record<string, number>).map(([m, n]) => [label(m), n])} empty="None recorded this month." />
-                  </Panel>
-                  <Panel title="5. Maternal health">
-                    <div className="grid grid-cols-2 gap-3">
-                      <Stat label="Pregnant clients" value={hmis.section5_maternalHealth.pregnantClients} />
-                      <Stat label="Postpartum clients" value={hmis.section5_maternalHealth.postpartumClients} />
-                    </div>
-                  </Panel>
-                </div>
-                <div className="grid gap-5 md:grid-cols-2">
-                  <Panel title="6. Other services">
-                    <CountTable head={['Service', 'Visits']} rows={Object.entries(hmis.section6_services.byTag as Record<string, number>).map(([t, n]) => [label(t), n])} empty="None recorded this month." />
-                  </Panel>
-                  <Panel title="7. Referrals out" note={`${hmis.section7_referrals.totalReferred} referred this month.`}>
-                    <CountTable head={['To', 'Reason', 'Status']} rows={(hmis.section7_referrals.referrals ?? []).map((r: { toFacility: string; reason: string; status: string }) => [r.toFacility, r.reason, label(r.status)])} empty="No referrals out this month." />
-                  </Panel>
-                </div>
+                <ChartBoard scope="facility-hmis-report" layout="list" items={[
+                  ...(hmis.section1_attendance.byAgeCohortAndGender ? [{
+                    id: "attendance", title: "1. Outpatient attendance by age and sex", category: "Patient attendance", activity: "Patient attendance", score: hmis.section1_attendance.totalOutpatients, content: (<Panel title="1. Outpatient attendance by age and sex" note="Patients with a date of birth recorded.">
+                      <CountTable
+                        head={['Age group', 'Female', 'Male', 'Not recorded', 'Total']}
+                        rows={Object.entries(hmis.section1_attendance.byAgeCohortAndGender as Record<string, { male: number; female: number; other: number }>).map(([cohort, c]) => [cohort, c.female, c.male, c.other, c.female + c.male + c.other])}
+                        minWidth="24rem"
+                      />
+                    </Panel>)
+                  }] : []),
+                  {
+                    id: "surveillance", title: "2. Epidemic-prone diseases", category: "Disease surveillance", activity: "Disease surveillance", score: hmis.section2_epidemicSurveillance.length, content: (<Panel title="2. Epidemic-prone diseases" note="Cases among the month's visits.">
+                      <CountTable head={['Condition', 'Cases']} rows={hmis.section2_epidemicSurveillance.map((r: { condition: string; cases: number }) => [r.condition, r.cases])} />
+                    </Panel>)
+                  },
+                  {
+                    id: "medicines", title: "3. Essential medicines", category: "Medication and stock", activity: "Medication and stock", score: hmis.section3_essentialMedicines.totalTracked, content: (<Panel title="3. Essential medicines">
+                      <div className="grid grid-cols-2 gap-3">
+                        <Stat label="Medicines tracked" value={hmis.section3_essentialMedicines.totalTracked} />
+                        <Stat label="Low or out of stock" value={hmis.section3_essentialMedicines.stockOutAlerts} tone={hmis.section3_essentialMedicines.stockOutAlerts ? 'warn' : undefined} />
+                      </div>
+                      {hmis.section3_essentialMedicines.lowStockList?.length > 0 && (
+                        <ul className="mt-3 space-y-1">
+                          {hmis.section3_essentialMedicines.lowStockList.map((m: { name: string; currentQuantity: number; reorderLevel: number }) => (
+                            <li key={m.name} className="flex items-start gap-1.5 text-sm text-rose-800 dark:text-rose-300">
+                              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />{m.name}: {m.currentQuantity} left (reorder at {m.reorderLevel})
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </Panel>)
+                  },
+                  {
+                    id: "family-planning", title: "4. Family planning", category: "Reproductive health", activity: "Reproductive health", score: hmis.section4_familyPlanning.totalRecorded, content: (<Panel title="4. Family planning" note={`${hmis.section4_familyPlanning.totalRecorded} records this month.`}>
+                      <CountTable head={['Method', 'Clients']} rows={Object.entries(hmis.section4_familyPlanning.byMethod as Record<string, number>).map(([m, n]) => [label(m), n])} empty="None recorded this month." />
+                    </Panel>)
+                  },
+                  {
+                    id: "maternal", title: "5. Maternal health", category: "Maternal health", activity: "Maternal health", score: hmis.section5_maternalHealth.pregnantClients, content: (<Panel title="5. Maternal health">
+                      <div className="grid grid-cols-2 gap-3">
+                        <Stat label="Pregnant clients" value={hmis.section5_maternalHealth.pregnantClients} />
+                        <Stat label="Postpartum clients" value={hmis.section5_maternalHealth.postpartumClients} />
+                      </div>
+                    </Panel>)
+                  },
+                  {
+                    id: "services", title: "6. Other services", category: "Clinical services", activity: "Clinical services", score: 0, content: (<Panel title="6. Other services">
+                      <CountTable head={['Service', 'Visits']} rows={Object.entries(hmis.section6_services.byTag as Record<string, number>).map(([t, n]) => [label(t), n])} empty="None recorded this month." />
+                    </Panel>)
+                  },
+                  {
+                    id: "referrals", title: "7. Referrals out", category: "Referrals", activity: "Referrals", score: hmis.section7_referrals.totalReferred, content: (<Panel title="7. Referrals out" note={`${hmis.section7_referrals.totalReferred} referred this month.`}>
+                      <CountTable head={['To', 'Reason', 'Status']} rows={(hmis.section7_referrals.referrals ?? []).map((r: { toFacility: string; reason: string; status: string }) => [r.toFacility, r.reason, label(r.status)])} empty="No referrals out this month." />
+                    </Panel>)
+                  }
+                ]} />
               </>
             )}
           </div>

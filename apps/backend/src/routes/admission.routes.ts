@@ -223,7 +223,7 @@ export async function admissionRoutes(fastify: FastifyInstance) {
       administrationCount: _count.administrations,
       stockMedicine,
       prescribedByName: prescribedBy.name,
-      admission,
+      admission: { ...admission, patient: { ...admission.patient, allergies: allergyText(admission.patient) } },
       administrations: administrations.map(({ givenBy, ...entry }) => ({ ...entry, givenByName: givenBy.name })),
     })) };
   });

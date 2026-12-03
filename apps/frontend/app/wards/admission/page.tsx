@@ -21,6 +21,8 @@ import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/drafts';
 import { DiagnosisPicker } from '@/components/diagnosis-picker';
 import { diagnosesToPayload, diagnosisProblems, diagnosisToDraft, emptyDiagnosis, type DiagnosisDraft, type DiagnosisView } from '@/lib/diagnosis';
+import { ChartControls, ChartPin } from '@/components/chart-controls';
+import { selectCharts, useChartView } from '@/lib/chart-view';
 
 const EMPTY_DISCHARGE = {
   outcome: 'RECOVERED', dischargeDiagnosis: '', dischargeIcd10Code: '', dischargeSummary: '', followUpInstructions: '',
@@ -75,6 +77,8 @@ export default function AdmissionPage() {
 
 function AdmissionChart() {
   const id = useSearchParams().get('id') || '';
+  const noteCharts = useChartView(`admission-notes:${id}`);
+  const medicationCharts = useChartView('nursing-medications');
   const { user, hasRole } = useAuth();
   const role = user?.role as string | undefined;
   const canDischarge = hasRole('DOCTOR', 'ADMIN');
@@ -285,6 +289,14 @@ function AdmissionChart() {
 
   const admitted = admission.status === 'ADMITTED';
   const noAllergies = admission.patient.allergies === 'No known allergies';
+  const shownNotes = selectCharts(admission.notes, (entry) => ({ id: entry.id, title: entry.note ?? '', category: KIND_LABEL[entry.kind] ?? entry.kind,
+    at: entry.createdAt, activity: [...(entry.vitals ? ['Vitals recorded'] : []), ...(abnormalVitals(entry.vitals).length ? ['Flagged observations'] : []), ...(entry.note ? ['Note recorded'] : [])],
+    score: Object.keys(entry.vitals ?? {}).length, search: `${entry.authorName} ${Object.values(entry.details ?? {}).join(' ')}`,
+  }), noteCharts.filter, noteCharts.pinned);
+  const shownMedications = selectCharts(admission.medicationOrders ?? [], (order) => ({ id: order.id, title: order.medication, category: order.route || 'Route not recorded',
+    activity: order.status === 'ACTIVE' ? 'Active' : 'Stopped', at: (order.administrations ?? []).map((entry) => entry.administeredAt).sort().at(-1) ?? order.createdAt,
+    score: (order.administrations ?? []).length, search: `${order.prescribedByName} ${order.instructions ?? ''}`,
+  }), medicationCharts.filter, medicationCharts.pinned);
 
   return (
     <div className="min-h-screen bg-slate-50 p-4 sm:p-8 dark:bg-slate-950">
@@ -417,11 +429,14 @@ function AdmissionChart() {
             <p className="sm:col-span-2 text-xs text-slate-500">The order records the ward-round decision and alerts nursing staff. Stock is deducted and billed only when a linked dose is recorded as Given.</p>
             <Button type="submit" disabled={busy} className="sm:w-fit">{busy ? 'Saving…' : 'Save ward-round order'}</Button>
           </form>}
+          {(admission.medicationOrders ?? []).length > 0 && <div className="mt-4"><ChartControls label="Filter ward medication charts" value={medicationCharts.filter} onChange={medicationCharts.setFilter} categories={admission.medicationOrders.map((order) => order.route || 'Route not recorded')} activities={['Active', 'Stopped']} warning={medicationCharts.warning} /></div>}
           <div className="mt-4 space-y-3">
-            {(admission.medicationOrders ?? []).length === 0 ? <p className="text-sm text-slate-500">No medication orders recorded during this stay.</p> : admission.medicationOrders.map((order) => <article key={order.id} className="rounded-md border border-slate-200 p-3 dark:border-slate-800">
+            {(admission.medicationOrders ?? []).length > 0 && shownMedications.length === 0 && <p className="text-sm text-slate-500">No medication charts match these filters. Reset the filters to see all orders.</p>}
+            {(admission.medicationOrders ?? []).length === 0 ? <p className="text-sm text-slate-500">No medication orders recorded during this stay.</p> : shownMedications.map((order) => <article key={order.id} className="rounded-md border border-slate-200 p-3 dark:border-slate-800">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div><h3 className="font-medium">{order.medication}{order.strength ? ` · ${order.strength}` : ''}</h3><p className="text-sm">{order.dose}{order.route ? ` · ${order.route}` : ''} · {order.frequency}{order.duration ? ` · ${order.duration}` : ''}</p>{order.instructions && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{order.instructions}</p>}<p className="mt-1 text-xs text-slate-500">Ordered {when(order.createdAt)} by {order.prescribedByName}</p></div>
                 <span className={`rounded-full px-2 py-1 text-xs font-medium ${order.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'}`}>{order.status === 'ACTIVE' ? 'Active' : `Stopped ${order.stoppedAt ? when(order.stoppedAt) : ''}`}</span>
+                <ChartPin title={`${order.medication} prescription`} pinned={medicationCharts.pinned.has(order.id)} onClick={() => medicationCharts.toggle(order.id)} disabled={!medicationCharts.canPin} />
                 {order.status === 'ACTIVE' && canPrescribe && admitted && <Button size="sm" variant="outline" disabled={busy} onClick={() => void stopMedicationOrder(order)}>Stop order</Button>}
               </div>
               {order.stopReason && <p className="mt-1 text-xs text-slate-500">Reason stopped: {order.stopReason}</p>}
@@ -555,16 +570,18 @@ function AdmissionChart() {
 
         <Card className="p-5">
           <h2 className="mb-3 font-semibold">Chart</h2>
+          {admission.notes.length > 0 && <ChartControls label="Filter continuation chart" value={noteCharts.filter} onChange={noteCharts.setFilter} categories={admission.notes.map((entry) => KIND_LABEL[entry.kind] ?? entry.kind)} activities={['Vitals recorded', 'Flagged observations', 'Note recorded']} warning={noteCharts.warning} />}
           {admission.notes.length === 0 ? (
             <p className="text-sm text-slate-500">Nothing recorded yet.</p>
           ) : (
             <ol className="space-y-3">
-              {admission.notes.map((n) => {
+              {shownNotes.length === 0 && <li className="text-sm text-slate-500">No chart entries match these filters. Reset the filters to see all entries.</li>}
+              {shownNotes.map((n) => {
                 const flags = abnormalVitals(n.vitals);
                 const details = n.details;
                 return (
                   <li key={n.id} className="border-l-2 border-slate-200 pl-3 dark:border-slate-700">
-                    <p className="text-xs text-slate-500">{when(n.createdAt)} · {KIND_LABEL[n.kind] ?? n.kind} · {n.authorName}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-slate-500">{when(n.createdAt)} · {KIND_LABEL[n.kind] ?? n.kind} · {n.authorName}</p><ChartPin title={`${KIND_LABEL[n.kind] ?? n.kind} at ${when(n.createdAt)}`} pinned={noteCharts.pinned.has(n.id)} onClick={() => noteCharts.toggle(n.id)} disabled={!noteCharts.canPin} /></div>
                     {n.vitals && <p className="text-sm font-medium">{vitalsText(n.vitals)}</p>}
                     {flags.length > 0 && <p className="text-xs font-semibold text-rose-700 dark:text-rose-400">{flags.join(' · ')}</p>}
                     {details && <p className="text-sm font-semibold">{structuredTitle(n.kind, details)}</p>}

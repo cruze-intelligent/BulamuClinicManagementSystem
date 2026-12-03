@@ -71,6 +71,7 @@ export async function syncRoutes(fastify: FastifyInstance) {
     // resending it and shows staff what was not saved. Only an unexpected error
     // leaves an operation queued, to be tried again.
     const done: string[] = [];
+    const deferred: Array<{ mutationId: string; reason: 'dependency' | 'server' }> = [];
     const rejected: Array<{ mutationId: string; entity: string; recordId: string | null; reason: string }> = [];
 
     for (const op of inDependencyOrder(operations)) {
@@ -687,13 +688,15 @@ export async function syncRoutes(fastify: FastifyInstance) {
           // for up to a week, before it is reported as not saved.
           const waiting = !!rejection && /out of scope/.test(rejection) && Date.now() - new Date(op.createdAt ?? 0).getTime() < DEPENDENCY_WAIT_MS;
           if (rejection && !waiting) rejected.push({ mutationId, entity: String(op.entity ?? ''), recordId: op.payload?.id ?? null, reason: syncRejectionReason(rejection) });
+          else if (waiting) deferred.push({ mutationId, reason: 'dependency' });
           else if (!rejection) done.push(mutationId);
         }
+        if (mutationId && threw) deferred.push({ mutationId, reason: 'server' });
       }
     }
 
     // The server's clock, so the device can correct its own (see the app's lib/time.ts).
-    return { success: true, applied, done, rejected, serverTime: new Date().toISOString() };
+    return { success: true, applied, done, rejected, deferred, serverTime: new Date().toISOString() };
   });
 
   // Pull delta updates modified since lastSyncedAt (tombstoned records are

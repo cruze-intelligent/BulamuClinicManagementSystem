@@ -1,5 +1,7 @@
 'use client';
 
+import { ChartBoard } from '@/components/chart-board';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, CheckCircle2, Download, RefreshCw, XCircle } from 'lucide-react';
@@ -301,25 +303,24 @@ export default function SuperAdminAnalyticsPage() {
                   <Download className="h-4 w-4 mr-1" aria-hidden />{exporting === 'daily' ? 'Preparing...' : 'Export daily activity (CSV)'}
                 </Button>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                <TimeSeriesChart title="Active staff per day" points={data.series.activeStaff} />
-                <TimeSeriesChart title="Consultations per day" points={data.series.consultations} />
-                <TimeSeriesChart title="New patients per day" points={data.series.newPatients} />
-                <TimeSeriesChart title="Appointments booked per day" points={data.series.appointments} />
-                <TimeSeriesChart title="Successful sign-ins per day" points={data.series.signIns} />
-                <TimeSeriesChart title="Failed or blocked sign-ins per day" points={data.series.failedSignIns} />
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                <BarList title="Facilities by type" rows={data.distributions.facilityTypes.map((d) => ({ label: facilityTypeLabel(d.key), value: d.count }))} />
-                <BarList
-                  title="Facilities by district"
-                  rows={[...data.distributions.districts.map((d) => ({ label: d.key, value: d.count })), ...(data.distributions.districtsOther ? [{ label: 'Other districts', value: data.distributions.districtsOther }] : [])]}
-                  empty="No districts recorded yet."
-                />
-                <BarList title="Staff by role (accounts)" rows={data.staffByRole.map((r) => ({ label: roleLabel(r.role), value: r.accounts, note: `${r.activeInPeriod} active` }))} />
-                <BarList title="Subscriptions" rows={data.distributions.subscriptionStatus.map((d) => ({ label: humanize(d.key), value: d.count }))} />
-              </div>
+              <ChartBoard scope="platform-overview" layout="grid" items={[
+                { id: "activeStaff", title: "Active staff per day", category: "Staff activity", activity: "Staff activity", score: data.series.activeStaff.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="Active staff per day" points={data.series.activeStaff} />) },
+                { id: "consultations", title: "Consultations per day", category: "Clinical activity", activity: "Clinical activity", score: data.series.consultations.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="Consultations per day" points={data.series.consultations} />) },
+                { id: "newPatients", title: "New patients per day", category: "Patient registration", activity: "Patient registration", score: data.series.newPatients.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="New patients per day" points={data.series.newPatients} />) },
+                { id: "appointments", title: "Appointments booked per day", category: "Patient attendance", activity: "Patient attendance", score: data.series.appointments.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="Appointments booked per day" points={data.series.appointments} />) },
+                { id: "signIns", title: "Successful sign-ins per day", category: "Staff access", activity: "Staff access", score: data.series.signIns.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="Successful sign-ins per day" points={data.series.signIns} />) },
+                { id: "failedSignIns", title: "Failed or blocked sign-ins per day", category: "Staff access", activity: "Staff access", score: data.series.failedSignIns.reduce((sum, point) => sum + point.value, 0), content: (<TimeSeriesChart title="Failed or blocked sign-ins per day" points={data.series.failedSignIns} />) },
+                { id: "facility-types", title: "Facilities by type", category: "Facilities", activity: "Facilities", score: h.facilities.approved, content: (<BarList title="Facilities by type" rows={data.distributions.facilityTypes.map((d) => ({ label: facilityTypeLabel(d.key), value: d.count }))} />) },
+                {
+                  id: "districts", title: "Facilities by district", category: "Facilities", activity: "Facilities", score: h.facilities.approved, content: (<BarList
+                    title="Facilities by district"
+                    rows={[...data.distributions.districts.map((d) => ({ label: d.key, value: d.count })), ...(data.distributions.districtsOther ? [{ label: 'Other districts', value: data.distributions.districtsOther }] : [])]}
+                    empty="No districts recorded yet."
+                  />)
+                },
+                { id: "staff-roles", title: "Staff by role (accounts)", category: "Staff activity", activity: "Staff activity", score: h.staff.activeAccounts, content: (<BarList title="Staff by role (accounts)" rows={data.staffByRole.map((r) => ({ label: roleLabel(r.role), value: r.accounts, note: `${r.activeInPeriod} active` }))} />) },
+                { id: "subscriptions", title: "Subscriptions", category: "Subscriptions", activity: "Subscriptions", score: h.subscriptions.active, content: (<BarList title="Subscriptions" rows={data.distributions.subscriptionStatus.map((d) => ({ label: humanize(d.key), value: d.count }))} />) }
+              ]} />
 
               <Card className="p-4 gap-4">
                 <h3 className="text-sm font-medium">Feature adoption (last {data.period.days} days)</h3>

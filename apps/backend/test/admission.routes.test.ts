@@ -285,6 +285,7 @@ describe('wards and admissions', () => {
 
   it('keeps inpatient medication orders separate from dispensing and records each nursing treatment safely', async () => {
     const { doctor, nurse, nurse2, ward, patient } = await setup();
+    await prisma.patient.update({ where: { id: patient.id }, data: { allergyStatus: 'KNOWN', allergies: [{ substance: 'Penicillin', reaction: 'Rash', severity: 'MODERATE' }] } });
     const admissionId = (await admit(nurse.token, { patientId: patient.id, wardId: ward.id, reason: 'Severe malaria' })).json().admission.id;
     const orderUrl = `/admissions/${admissionId}/medication-orders`;
     const payload = { medication: 'Artemether', strength: '80 mg/ml', dose: '80 mg', route: 'IM', frequency: 'Every 12 hours', duration: '3 days', instructions: 'Alternate thigh sites' };
@@ -298,7 +299,7 @@ describe('wards and admissions', () => {
     expect((await prisma.notification.findMany({ where: { userId: nurse2.id, type: 'NEW_INPATIENT_MEDICATION_ORDER' } })).length).toBe(1);
 
     const nursing = await app.inject({ method: 'GET', url: '/nursing/medications', headers: authHeader(nurse.token) });
-    expect(nursing.json().orders[0]).toMatchObject({ id: orderId, admission: { id: admissionId, patient: { name: 'Sarah Nakato' } } });
+    expect(nursing.json().orders[0]).toMatchObject({ id: orderId, admission: { id: admissionId, patient: { name: 'Sarah Nakato', allergies: 'Penicillin - moderate - Rash' } } });
     const administrationUrl = `${orderUrl}/${orderId}/administrations`;
     expect((await app.inject({ method: 'POST', url: administrationUrl, headers: authHeader(nurse.token), payload: { status: 'GIVEN' } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'POST', url: administrationUrl, headers: authHeader(nurse.token), payload: { status: 'WITHHELD' } })).statusCode).toBe(400);

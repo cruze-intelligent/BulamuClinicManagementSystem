@@ -250,6 +250,14 @@ export function subscribeToLocalChanges(callback: () => void) {
 function openDb() {
   return new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
+    const fail = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    };
+    const timer = setTimeout(() => fail(new Error('The offline database is not responding. Keep saved work on this device and close other Bulamu tabs before retrying.')), 15_000);
 
     request.onupgradeneeded = () => {
       const db = request.result;
@@ -293,8 +301,22 @@ function openDb() {
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      if (settled) { request.result.close(); return; }
+      settled = true;
+      clearTimeout(timer);
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
+    request.onerror = () => fail(request.error);
+    request.onblocked = () => fail(new Error('Another Bulamu tab is blocking the offline database. Save your work, close other Bulamu tabs, and retry sync. Do not clear site data.'));
+  });
+}
+
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('The offline change could not be saved on this device.'));
   });
 }
 
@@ -308,36 +330,38 @@ function requestToPromise<T>(request: IDBRequest<T>) {
 async function putRecord<T>(storeName: string, record: T) {
   const db = await openDb();
   const tx = db.transaction(storeName, "readwrite");
-  await requestToPromise(tx.objectStore(storeName).put(record));
-  db.close();
+  try {
+    await Promise.all([requestToPromise(tx.objectStore(storeName).put(record)), transactionDone(tx)]);
+  } finally { db.close(); }
 }
 
 async function getRecord<T>(storeName: string, key: string): Promise<T | undefined> {
   const db = await openDb();
   const tx = db.transaction(storeName, "readonly");
-  const record = await requestToPromise<T>(tx.objectStore(storeName).get(key));
-  db.close();
-  return record;
+  try { return await requestToPromise<T>(tx.objectStore(storeName).get(key)); }
+  finally { db.close(); }
 }
 
 async function deleteRecord(storeName: string, key: string) {
   const db = await openDb();
   const tx = db.transaction(storeName, "readwrite");
-  await requestToPromise(tx.objectStore(storeName).delete(key));
-  db.close();
+  try {
+    await Promise.all([requestToPromise(tx.objectStore(storeName).delete(key)), transactionDone(tx)]);
+  } finally { db.close(); }
 }
 
 async function getAllRecords<T>(storeName: string): Promise<T[]> {
   const db = await openDb();
   const tx = db.transaction(storeName, "readonly");
-  const records = await requestToPromise<T[]>(tx.objectStore(storeName).getAll());
-  db.close();
-  return records;
+  try { return await requestToPromise<T[]>(tx.objectStore(storeName).getAll()); }
+  finally { db.close(); }
 }
 
 export async function countPendingMutations(): Promise<number> {
+  const clinicId = getCurrentClinicId();
+  if (!clinicId) return 0;
   const mutations = await getAllRecords<LocalMutation>(MUTATION_STORE);
-  return mutations.length;
+  return mutations.filter((op) => op.clinicId === clinicId).length;
 }
 
 /* ================= PATIENTS ================= */
@@ -370,7 +394,9 @@ export async function removeLocalPatient(id: string) {
  */
 async function newerThanHere<T extends { id: string; updatedAt?: string | null }>(storeName: string, items: T[]): Promise<T[]> {
   if (!items.length) return items;
-  return notOlderThan(items, await getAllRecords<{ id: string; updatedAt?: string | null; syncStatus?: string }>(storeName));
+  const queued = await getAllRecords<LocalMutation>(MUTATION_STORE);
+  const waiting = new Set(queued.filter((op) => SYNC_STORES[op.entity] === storeName).map((op) => op.recordId));
+  return notOlderThan(items, await getAllRecords<{ id: string; updatedAt?: string | null; syncStatus?: string }>(storeName)).filter((item) => !waiting.has(item.id));
 }
 
 /**
@@ -1008,8 +1034,9 @@ export async function listLocalReproductiveHealth(patientId: string): Promise<Lo
 }
 
 export async function cacheReproductiveHealth(records: Array<Omit<LocalReproductiveHealthRecord, "syncStatus">>) {
+  const fresh = await newerThanHere(REPRODUCTIVE_HEALTH_STORE, records);
   await Promise.all(
-    records.map((record) =>
+    fresh.map((record) =>
       putRecord<LocalReproductiveHealthRecord>(REPRODUCTIVE_HEALTH_STORE, {
         ...record,
         syncStatus: "synced",
@@ -1133,7 +1160,71 @@ function describeChange(op: LocalMutation | undefined, entity: string): string {
   return [ENTITY_WORDS[entity] ?? entity, who].filter(Boolean).join(" - ");
 }
 
-let flushRun: Promise<{ synced: number }> | null = null;
+const SYNC_STORES: Partial<Record<LocalMutation['entity'], string>> = {
+  patient: PATIENT_STORE, patientAllergies: PATIENT_STORE, appointment: APPOINTMENT_STORE,
+  consultation: CONSULTATION_STORE, labTest: LAB_STORE, inventory: INVENTORY_STORE,
+  reproductiveHealth: REPRODUCTIVE_HEALTH_STORE,
+};
+const SYNC_RANK: Record<LocalMutation['entity'], number> = {
+  inventory: 0, patient: 0, patientAllergies: 1, appointment: 2, consultation: 3,
+  labTest: 4, imagingRequest: 4, reproductiveHealth: 4,
+};
+const SYNC_BATCH_BYTES = 256 * 1024;
+const SYNC_BATCH_COUNT = 25;
+
+export type PushSyncResult = { synced: number; pending: number; deferredReason?: 'dependency' | 'server' };
+export class SyncPushError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'SyncPushError';
+  }
+}
+
+function syncBatches(operations: LocalMutation[]): LocalMutation[][] {
+  const batches: LocalMutation[][] = [];
+  let batch: LocalMutation[] = [];
+  let bytes = 20;
+  for (const op of operations) {
+    const size = new Blob([JSON.stringify(op)]).size + 1;
+    if (batch.length && (batch.length >= SYNC_BATCH_COUNT || bytes + size > SYNC_BATCH_BYTES)) {
+      batches.push(batch);
+      batch = [];
+      bytes = 20;
+    }
+    batch.push(op);
+    bytes += size;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
+
+/** The acknowledgement and cached copy commit together; an edit queued meanwhile stays intact. */
+async function settleMutation(op: LocalMutation, record: Record<string, unknown> | undefined, status: 'synced' | 'failed' = 'synced') {
+  const db = await openDb();
+  const store = SYNC_STORES[op.entity];
+  const tx = db.transaction(store ? [MUTATION_STORE, store] : [MUTATION_STORE], 'readwrite');
+  const committed = transactionDone(tx);
+  void committed.catch(() => {});
+  try {
+    const queue = tx.objectStore(MUTATION_STORE);
+    const waiting = await requestToPromise<LocalMutation[]>(queue.getAll());
+    if (waiting.some((item) => item.id === op.id)) {
+      const newerEdit = waiting.some((item) => item.id !== op.id && item.recordId === op.recordId && SYNC_STORES[item.entity] === store);
+      if (store && !newerEdit) {
+        const local = record ?? await requestToPromise<Record<string, unknown> | undefined>(tx.objectStore(store).get(op.recordId));
+        if (local) tx.objectStore(store).put({ ...local, syncStatus: status });
+      }
+      queue.delete(op.id);
+    }
+    await committed;
+  } catch (error) {
+    try { tx.abort(); } catch { /* Already aborted or committed. */ }
+    await committed.catch(() => {});
+    throw error;
+  } finally { db.close(); }
+}
+
+let flushRun: Promise<PushSyncResult> | null = null;
 let flushAgain = false;
 
 /**
@@ -1142,19 +1233,21 @@ let flushAgain = false;
  * test that reached the server before its visit was left behind. A push asked
  * for while one is running runs straight after it.
  */
-export function flushSyncQueue(): Promise<{ synced: number }> {
+export function flushSyncQueue(): Promise<PushSyncResult> {
   if (flushRun) {
     flushAgain = true;
     return flushRun;
   }
   flushRun = (async () => {
     try {
-      let result: { synced: number };
+      let result: PushSyncResult;
+      let synced = 0;
       do {
         flushAgain = false;
         result = await flushOnce();
+        synced += result.synced;
       } while (flushAgain);
-      return result;
+      return { ...result, synced };
     } finally {
       flushRun = null;
     }
@@ -1164,77 +1257,85 @@ export function flushSyncQueue(): Promise<{ synced: number }> {
 
 async function flushOnce() {
   const apiUrl = getApiUrl();
-  if (!apiUrl || typeof navigator === "undefined" || !navigator.onLine) {
-    return { synced: 0 };
+  const clinicId = getCurrentClinicId();
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  if (!apiUrl || !clinicId || !token || typeof navigator === "undefined" || !navigator.onLine) {
+    return { synced: 0, pending: await countPendingMutations() };
   }
 
   // In the order they were saved (the store keeps them by random id).
-  const operations = (await getAllRecords<LocalMutation>(MUTATION_STORE)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const operations = (await getAllRecords<LocalMutation>(MUTATION_STORE))
+    .filter((op) => op.clinicId === clinicId)
+    .sort((a, b) => SYNC_RANK[a.entity] - SYNC_RANK[b.entity] || a.createdAt.localeCompare(b.createdAt));
   if (operations.length === 0) {
-    return { synced: 0 };
+    return { synced: 0, pending: 0 };
   }
 
-  const pushedAt = Date.now();
-  const response = await fetch(`${apiUrl}/sync/push`, {
-    method: "POST",
-    headers: getAuthHeaders(),
-    body: JSON.stringify({ operations }),
-    signal: AbortSignal.timeout(60_000),
-  });
+  let synced = 0;
+  let deferredReason: PushSyncResult['deferredReason'];
+  for (const batch of syncBatches(operations)) {
+    if (!navigator.onLine || getCurrentClinicId() !== clinicId || localStorage.getItem('token') !== token) break;
+    const pushedAt = Date.now();
+    const response = await fetch(`${apiUrl}/sync/push`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ operations: batch }),
+      signal: AbortSignal.timeout(60_000),
+    });
 
-  // Saved on this device before the subscription ended (or before this device
-  // knew). They stay queued and go up as soon as the facility renews.
-  if (response.status === 402) {
-    markSubscriptionLapsed();
-    throw new SubscriptionRequiredError();
-  }
+    // Saved on this device before the subscription ended (or before this device
+    // knew). They stay queued and go up as soon as the facility renews.
+    if (response.status === 402) {
+      markSubscriptionLapsed();
+      throw new SubscriptionRequiredError();
+    }
 
-  const data = await response.json();
-  if (response.ok) rememberServerTime(data.serverTime, pushedAt);
-  if (!response.ok || !data.success) {
-    throw new Error(data.error || "Sync failed");
-  }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.success) {
+      const message = response.status === 413
+        ? 'A saved change is too large to send. Keep it on this device and contact support; do not clear site data.'
+        : response.status === 401 || response.status === 403
+          ? 'Sign in again to send saved changes. Unsynced work remains on this device.'
+          : response.status === 429
+            ? 'Bulamu is receiving too many requests. Saved changes remain on this device and will retry automatically.'
+            : data?.error || 'Bulamu could not save these changes. They remain on this device and will retry automatically.';
+      throw new SyncPushError(response.status, message);
+    }
+    if (response.ok) rememberServerTime(data.serverTime, pushedAt);
+    const sent = new Map(batch.map((op) => [op.id, op]));
 
-  if (Array.isArray(data.applied)) {
-    await Promise.all(
-      data.applied.map(async (item: { mutationId: string; entity: string; record: any }) => {
-        await deleteRecord(MUTATION_STORE, item.mutationId);
-        if (item.record) {
-          const storeMap: Record<string, string> = {
-            patient: PATIENT_STORE,
-            appointment: APPOINTMENT_STORE,
-            consultation: CONSULTATION_STORE,
-            labTest: LAB_STORE,
-            inventory: INVENTORY_STORE,
-            reproductiveHealth: REPRODUCTIVE_HEALTH_STORE,
-            patientAllergies: PATIENT_STORE,
-          };
-          const targetStore = storeMap[item.entity];
-          if (targetStore) {
-            await putRecord(targetStore, { ...item.record, syncStatus: "synced" });
-          }
-        }
-      })
-    );
-  }
+    if (Array.isArray(data.applied)) {
+      for (const item of data.applied as Array<{ mutationId: string; entity: string; record?: Record<string, unknown> }>) {
+        const op = sent.get(item.mutationId);
+        if (!op || op.entity !== item.entity) continue;
+        await settleMutation(op, item.record);
+        synced++;
+      }
+    }
 
-  // Nothing to do on the server (already deleted, or a newer version is there): done here too.
-  if (Array.isArray(data.done)) {
-    await Promise.all(data.done.map((mutationId: string) => deleteRecord(MUTATION_STORE, mutationId)));
+    // Nothing to do on the server (already deleted, or a newer version is there): done here too.
+    if (Array.isArray(data.done)) {
+      for (const mutationId of data.done as string[]) {
+        const op = sent.get(mutationId);
+        if (op) await settleMutation(op, undefined);
+      }
+    }
+    // Refused: it is no longer resent (so the device stops showing it as pending
+    // forever), and is listed for staff to see and enter again.
+    if (Array.isArray(data.rejected) && data.rejected.length) {
+      const refusedAt = new Date().toISOString();
+      const rejected = (data.rejected as Array<{ mutationId: string; entity: string; recordId: string | null; reason: string }>).filter((item) => sent.has(item.mutationId));
+      rememberRejected(rejected.map((r) => {
+        const op = sent.get(r.mutationId);
+        return { mutationId: r.mutationId, entity: r.entity, recordId: r.recordId, reason: r.reason, what: describeChange(op, r.entity), savedAt: op?.createdAt ?? null, refusedAt };
+      }));
+      for (const item of rejected) await settleMutation(sent.get(item.mutationId)!, undefined, 'failed');
+    }
+    if (data.deferred?.some((item: { reason?: string }) => item.reason === 'server')) deferredReason = 'server';
+    else if (data.deferred?.length && !deferredReason) deferredReason = 'dependency';
+    emitLocalChange();
   }
-  // Refused: it is no longer resent (so the device stops showing it as pending
-  // forever), and is listed for staff to see and enter again.
-  if (Array.isArray(data.rejected) && data.rejected.length) {
-    const refusedAt = new Date().toISOString();
-    rememberRejected(data.rejected.map((r: { mutationId: string; entity: string; recordId: string | null; reason: string }) => {
-      const op = operations.find((o) => o.id === r.mutationId);
-      return { mutationId: r.mutationId, entity: r.entity, recordId: r.recordId, reason: r.reason, what: describeChange(op, r.entity), savedAt: op?.createdAt ?? null, refusedAt };
-    }));
-    await Promise.all(data.rejected.map((r: { mutationId: string }) => deleteRecord(MUTATION_STORE, r.mutationId)));
-  }
-
-  emitLocalChange();
-  return { synced: data.applied ? data.applied.length : 0 };
+  return { synced, pending: await countPendingMutations(), deferredReason };
 }
 
 function rememberMyDuties(me: { extraRoles?: string[]; canVerifyLab?: boolean; hiddenSections?: string[] }) {

@@ -10,6 +10,8 @@ import {
   listRejectedChanges,
   pullSyncUpdates,
   subscribeToLocalChanges,
+  SyncPushError,
+  type PushSyncResult,
 } from '@/lib/local-first';
 import { isLapsed, readSubscription, SUBSCRIPTION_CHANGE_EVENT } from '@/lib/subscription-state';
 import { getInstallPrompt, INSTALL_PROMPT_EVENT, promptInstall, setInstallPrompt, type BeforeInstallPromptEvent } from '@/lib/install-prompt';
@@ -46,6 +48,9 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   const [userWarning, setUserWarning] = useState<string | null>(null);
   const [syncSlow, setSyncSlow] = useState(false);
   const syncInFlight = useRef(false);
+  const syncAgain = useRef(false);
+  const pullRequested = useRef(false);
+  const retryDelay = useRef(15_000);
 
   const refreshPending = useCallback(() => {
     countPendingMutations().then((count) => { setPending(count); setLocalDataWarning(false); }).catch((error) => {
@@ -55,44 +60,69 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
     setNotSaved(listRejectedChanges().length);
   }, []);
 
-  const syncData = useCallback(async (quiet = false) => {
-    if (isPlatformAdmin() || syncInFlight.current) return;
+  const syncData = useCallback(async (pull = true) => {
+    if (!showWidget || !navigator.onLine || !getCurrentClinicId() || !localStorage.getItem('token') || isPlatformAdmin()) return;
+    pullRequested.current ||= pull;
+    if (syncInFlight.current) { syncAgain.current = true; return; }
     syncInFlight.current = true;
-    if (!quiet) setSyncing(true);
-    let pushError: unknown = null;
+    setSyncing(true);
     try {
-      await flushSyncQueue();
-    } catch (error) {
-      pushError = error;
-      console.error('Offline changes could not be sent:', error);
-    }
-    try {
-      const clinicId = getCurrentClinicId();
-      const pulled = clinicId ? await pullSyncUpdates(clinicId) : { ok: false as const, reason: 'authorization' as const };
-      if (!pulled.ok) {
-        if (pulled.reason === 'authorization') {
-          setApiWarning('Bulamu could not verify this sign-in. Refresh the page and sign in again. Unsynced work remains on this device.');
-        } else if (pulled.reason === 'server') {
-          setApiWarning(`Bulamu returned an error${pulled.status ? ` (${pulled.status})` : ''}. Your device may still be able to work locally; retry sync and report it if this continues.`);
-        } else if (pulled.reason === 'connection') {
-          setApiWarning('This device could not reach Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Unsynced work remains on this device.');
-        } else {
-          setApiWarning(null);
+      do {
+        syncAgain.current = false;
+        const shouldPull = pullRequested.current;
+        pullRequested.current = false;
+        let pushError: unknown = null;
+        let pushed: PushSyncResult | undefined;
+        try {
+          pushed = await flushSyncQueue();
+        } catch (error) {
+          pushError = error;
+          console.error('Offline changes could not be sent:', error);
         }
-      } else if (pushError && !isLapsed(readSubscription())) {
-        setApiWarning('Bulamu could not send some saved changes. They remain pending on this device; check Wi-Fi/mobile data or VPN, and retry sync. The service may also be temporarily unavailable.');
-      } else {
-        setApiWarning(null);
-      }
-    } catch (error) {
-      console.error('Sync status could not be checked:', error);
-      setApiWarning('This device could not confirm its connection to Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Retry sync.');
+        try {
+          const clinicId = getCurrentClinicId();
+          const pulled = !shouldPull ? { ok: true as const } : clinicId ? await pullSyncUpdates(clinicId) : { ok: false as const, reason: 'authorization' as const };
+          if (!pulled.ok) {
+            if (pulled.reason === 'authorization') {
+              setApiWarning('Bulamu could not verify this sign-in. Refresh the page and sign in again. Unsynced work remains on this device.');
+            } else if (pulled.reason === 'server') {
+              setApiWarning(`Bulamu returned an error${pulled.status ? ` (${pulled.status})` : ''}. Your device may still be able to work locally; retry sync and report it if this continues.`);
+            } else if (pulled.reason === 'connection') {
+              setApiWarning('This device could not reach Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Unsynced work remains on this device.');
+            } else {
+              setApiWarning(null);
+            }
+          } else if (pushError instanceof SyncPushError && !isLapsed(readSubscription())) {
+            setApiWarning(pushError.message);
+          } else if (pushError && !isLapsed(readSubscription())) {
+            setApiWarning('Bulamu could not send some saved changes. They remain pending on this device; check Wi-Fi/mobile data or VPN, and retry sync. The service may also be temporarily unavailable.');
+          } else if (pushed && pushed.pending > 0 && !isLapsed(readSubscription())) {
+            setApiWarning(pushed.deferredReason === 'dependency'
+              ? 'Some saved changes are waiting for their patient or visit to reach Bulamu. They remain on this device and retry automatically. If this continues, contact support; do not clear site data.'
+              : 'Bulamu has not confirmed all saved changes yet. They remain on this device and retry automatically. If this continues, contact support; do not clear site data.');
+          } else {
+            setApiWarning(null);
+          }
+          retryDelay.current = pushed && pushed.pending === 0 ? 15_000 : Math.min(retryDelay.current * 2, 60_000);
+        } catch (error) {
+          console.error('Sync status could not be checked:', error);
+          setApiWarning('This device could not confirm its connection to Bulamu. Check Wi-Fi/mobile data or VPN; Bulamu may also be temporarily unavailable. Retry sync.');
+        }
+        refreshPending();
+      } while (syncAgain.current && navigator.onLine);
     } finally {
       syncInFlight.current = false;
       setSyncing(false);
       refreshPending();
     }
-  }, [refreshPending]);
+  }, [refreshPending, showWidget]);
+
+  // Retry the small upload queue promptly, without repeating the full facility download.
+  useEffect(() => {
+    if (!showWidget || !online || syncing || pending === 0 || lapsed || isPlatformAdmin()) return;
+    const timer = window.setTimeout(() => void syncData(false), retryDelay.current);
+    return () => window.clearTimeout(timer);
+  }, [showWidget, online, syncing, pending, lapsed, syncData]);
 
   const handleManualSync = async () => {
     if (!navigator.onLine || syncing) return;
@@ -125,7 +155,7 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
     };
     window.addEventListener(USER_WARNING_EVENT, onUserWarning);
 
-    if ('serviceWorker' in navigator) {
+    if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
       // A new address per build, and no HTTP caching, so each deploy's worker
       // reaches devices even though the CDN caches scripts for a week.
       navigator.serviceWorker
@@ -139,6 +169,12 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
       refreshPending();
       if (!isOnline) { setApiWarning(null); return; }
       await syncData();
+    };
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    const onResume = () => {
+      if (document.visibilityState !== 'visible') return;
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => { void sync(); }, 200);
     };
 
     // Kept in lib/install-prompt so the install guide on the Help page can use it too.
@@ -164,6 +200,9 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
     window.addEventListener(SUBSCRIPTION_CHANGE_EVENT, subscriptionChanged);
     window.addEventListener('online', sync);
     window.addEventListener('offline', sync);
+    window.addEventListener('focus', onResume);
+    window.addEventListener('pageshow', onResume);
+    document.addEventListener('visibilitychange', onResume);
     window.addEventListener('beforeinstallprompt', beforeInstallPrompt);
     refreshPending();
     sync();
@@ -171,16 +210,20 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
     // Every so often while the page is open: anything still waiting is sent again,
     // and results and changes made by colleagues arrive - without a reload.
     const background = window.setInterval(() => {
-      if (navigator.onLine && document.visibilityState === 'visible') void syncData(true);
+      if (navigator.onLine && document.visibilityState === 'visible' && !syncInFlight.current) void syncData();
     }, BACKGROUND_SYNC_MS);
 
     return () => {
       window.clearInterval(background);
       if (warningTimer) clearTimeout(warningTimer);
+      clearTimeout(resumeTimer);
       unsubscribe();
       window.removeEventListener(SUBSCRIPTION_CHANGE_EVENT, subscriptionChanged);
       window.removeEventListener('online', sync);
       window.removeEventListener('offline', sync);
+      window.removeEventListener('focus', onResume);
+      window.removeEventListener('pageshow', onResume);
+      document.removeEventListener('visibilitychange', onResume);
       window.removeEventListener('beforeinstallprompt', beforeInstallPrompt);
       window.removeEventListener(INSTALL_PROMPT_EVENT, installPromptChanged);
       window.removeEventListener(USER_WARNING_EVENT, onUserWarning);

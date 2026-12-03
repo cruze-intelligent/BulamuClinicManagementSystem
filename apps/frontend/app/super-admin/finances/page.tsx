@@ -1,5 +1,7 @@
 'use client';
 
+import { ChartBoard } from '@/components/chart-board';
+
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CalendarClock, Download, Hourglass, Loader2, RefreshCw, Wallet } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -139,20 +141,24 @@ export default function SuperAdminFinancesPage() {
             <StatTile label="Received in all" value={compactNumber(data.received.allTime.amount)} hint={count(data.received.allTime.payments, 'payment')} />
           </section>
 
-          <section className="grid gap-4 lg:grid-cols-2" aria-label="Income">
-            <TimeSeriesChart
-              title={`Received each month (${data.currency})`}
-              points={data.monthly.map((m) => ({ date: m.month, value: m.amount }))}
-              label={(month) => monthLabel(month, 'short')}
-              period="in the last 12 months"
-            />
-            <BarList
-              title={`Paid in all, by facility (${data.currency})`}
-              rows={[...data.facilities].filter((f) => f.totalPaid > 0).sort((a, b) => b.totalPaid - a.totalPaid).slice(0, 8)
-                .map((f) => ({ label: f.name, value: f.totalPaid, note: count(f.payments, 'payment') }))}
-              empty="No payments yet."
-            />
-          </section>
+          <ChartBoard scope="platform-finance" layout="grid" items={[
+            {
+              id: "monthly-income", title: `Received each month (${data.currency})`, category: "Income", activity: "Income", score: data.received.allTime.payments, content: (<TimeSeriesChart
+                title={`Received each month (${data.currency})`}
+                points={data.monthly.map((m) => ({ date: m.month, value: m.amount }))}
+                label={(month) => monthLabel(month, 'short')}
+                period="in the last 12 months"
+              />)
+            },
+            {
+              id: "facility-income", title: `Paid in all, by facility (${data.currency})`, category: "Facility payments", activity: "Facility payments", score: data.facilities.length, content: (<BarList
+                title={`Paid in all, by facility (${data.currency})`}
+                rows={[...data.facilities].filter((f) => f.totalPaid > 0).sort((a, b) => b.totalPaid - a.totalPaid).slice(0, 8)
+                  .map((f) => ({ label: f.name, value: f.totalPaid, note: count(f.payments, 'payment') }))}
+                empty="No payments yet."
+              />)
+            }
+          ]} />
           {(data.received.reversed.payments > 0 || data.received.pendingCheckouts > 0) && (
             <p className="text-xs text-muted-foreground">
               {data.received.reversed.payments > 0 && <>{money(data.received.reversed.amount)} in {count(data.received.reversed.payments, 'payment')} was reversed by Pesapal (refunds or chargebacks) and is not counted. </>}

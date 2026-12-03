@@ -1,5 +1,7 @@
 'use client';
 
+import { ChartBoard } from '@/components/chart-board';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
@@ -140,23 +142,23 @@ export function SystemHealthPanel() {
             <div><div className="text-xs text-muted-foreground">Typical response (p50 / p95)</div><div className="font-semibold tabular-nums">{latency(system.runtime.lastHour.p50)} / {latency(system.runtime.lastHour.p95)}</div></div>
             <div><div className="text-xs text-muted-foreground">Requests since start</div><div className="font-semibold tabular-nums">{formatNumber(system.runtime.sinceStart.requests)}</div></div>
           </div>
-          <TimeSeriesChart
-            title="Requests per minute (last hour)"
-            points={system.runtime.lastHour.perMinute.map((m) => ({ date: m.minute, value: m.requests }))}
-            label={(k) => formatTime(k)}
-            period="in the last hour"
-          />
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <BarList title="Busiest endpoints" rows={system.runtime.busiestRoutes.map((r) => ({ label: r.route, value: r.requests }))} empty="No requests recorded yet." />
-            <BarList title="Slowest endpoints (avg)" format={(n) => `${n} ms`} rows={system.runtime.slowestRoutes.map((r) => ({ label: r.route, value: Math.round(r.avgMs) }))} empty="Not enough requests to judge yet." />
-            <BarList title="Endpoints with server errors" rows={system.runtime.erroringRoutes.map((r) => ({ label: r.route, value: r.errors }))} empty="No server errors since start." />
-          </div>
+          <ChartBoard scope="system-performance" label="Filter system charts" items={[{
+            id: 'requests', title: "Requests per minute (last hour)", category: 'API activity', score: system.runtime.lastHour.requests, content: (<TimeSeriesChart
+              title="Requests per minute (last hour)"
+              points={system.runtime.lastHour.perMinute.map((m) => ({ date: m.minute, value: m.requests }))}
+              label={(k) => formatTime(k)}
+              period="in the last hour"
+            />)
+          },
+          { id: 'busiest', title: "Busiest endpoints", category: 'API activity', score: system.runtime.sinceStart.requests, content: (<BarList title="Busiest endpoints" rows={system.runtime.busiestRoutes.map((r) => ({ label: r.route, value: r.requests }))} empty="No requests recorded yet." />) },
+          { id: 'slowest', title: "Slowest endpoints (avg)", category: 'Performance', score: system.runtime.slowestRoutes.length, content: (<BarList title="Slowest endpoints (avg)" format={(n) => `${n} ms`} rows={system.runtime.slowestRoutes.map((r) => ({ label: r.route, value: Math.round(r.avgMs) }))} empty="Not enough requests to judge yet." />) },
+          { id: 'errors', title: "Endpoints with server errors", category: 'Server errors', score: system.runtime.lastHour.serverErrors, content: (<BarList title="Endpoints with server errors" rows={system.runtime.erroringRoutes.map((r) => ({ label: r.route, value: r.errors }))} empty="No server errors since start." />) }]} />
         </Card>
 
         <Card className="p-4 gap-3">
           <h3 className="text-sm font-medium">Database</h3>
           <p className="text-xs text-muted-foreground">{system.database.migrationsApplied} migrations applied; latest {system.database.latestMigration ?? '-'}. Totals: {formatNumber(system.database.totals.facilities)} facilities, {formatNumber(system.database.totals.users)} users, {formatNumber(system.database.totals.patients)} patients, {formatNumber(system.database.totals.consultations)} consultations, {formatNumber(system.database.totals.auditEntries)} audit entries.</p>
-          <BarList title="Largest tables (size)" rows={system.database.largestTables.map((t) => ({ label: t.name, value: t.bytes, note: `~${formatNumber(t.rows)} rows` }))} format={formatBytes} />
+          <ChartBoard scope="system-database" label="Database charts" layout="list" controls={false} items={[{ id: 'tables', title: "Largest tables (size)", category: 'Database', score: system.database.largestTables.length, content: (<BarList title="Largest tables (size)" rows={system.database.largestTables.map((t) => ({ label: t.name, value: t.bytes, note: `~${formatNumber(t.rows)} rows` }))} format={formatBytes} />) }]} />
         </Card>
       </div>}
     </section>

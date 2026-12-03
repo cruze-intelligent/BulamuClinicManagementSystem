@@ -24,7 +24,7 @@ export function tokenExpiry(token: string | null): number | null {
 // whole facility again), and each person's unsaved drafts - a session that ran
 // out in the middle of a visit must not lose it (they are offered back only to
 // whoever wrote them; lib/drafts).
-const keepOnSignOut = (key: string) => key === REMEMBERED_EMAIL_KEY || key.startsWith('lastSyncedAt_') || key.startsWith('bulamu:draft:');
+const keepOnSignOut = (key: string) => key === REMEMBERED_EMAIL_KEY || key.startsWith('lastSyncedAt_') || key.startsWith('bulamu:draft:') || key.startsWith('bulamu:chart-pins:');
 
 /** The signed-in user, if this device has a session that hasn't run out. */
 export function liveSessionUser(): { role?: string } | null {

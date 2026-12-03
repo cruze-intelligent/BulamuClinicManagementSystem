@@ -26,6 +26,17 @@ import { SharedHistoryPanel } from '@/components/shared-history-panel';
 import { PatientDetailsEditor } from '@/components/patient-details-editor';
 import { ConsultationFee } from '@/components/consultation-fee';
 import { formatDate } from '@/lib/time';
+import { ChartControls, ChartPin } from '@/components/chart-controls';
+import { selectCharts, useChartView } from '@/lib/chart-view';
+
+function historyChart(visit: { id: string; createdAt: string; diagnosis?: string; symptoms?: string; clinicalNotes?: string; prescriptions?: unknown[]; labTests?: unknown[]; imagingRequests?: unknown[] }) {
+  return { id: visit.id, title: visit.diagnosis || 'Consultation', at: visit.createdAt,
+    category: ['Consultation', ...(visit.prescriptions?.length ? ['Medication'] : []), ...(visit.labTests?.length ? ['Laboratory'] : []), ...(visit.imagingRequests?.length ? ['Imaging'] : [])],
+    activity: [...(visit.diagnosis ? ['Diagnosis recorded'] : []), ...(visit.prescriptions?.length ? ['Prescription recorded'] : []), ...(visit.labTests?.length || visit.imagingRequests?.length ? ['Investigations requested'] : []), ...(visit.clinicalNotes ? ['Clinical note recorded'] : [])],
+    score: (visit.prescriptions?.length ?? 0) + (visit.labTests?.length ?? 0) + (visit.imagingRequests?.length ?? 0),
+    search: `${visit.symptoms ?? ''} ${visit.clinicalNotes ?? ''}`,
+  };
+}
 
 const DOCUMENT_CATEGORIES = [
   { value: 'LAB_RESULT', label: 'Lab Result' },
@@ -52,6 +63,7 @@ export default function PatientHistoryPage() {
 function PatientHistoryContent() {
   const searchParams = useSearchParams();
   const patientId = searchParams.get('id') || '';
+  const historyView = useChartView(`patient-history:${patientId}`);
   const { hasRole } = useAuth();
   const router = useRouter();
 
@@ -718,12 +730,14 @@ function PatientHistoryContent() {
         </Card>
 
         <h2 className="text-xl font-bold mb-4">Medical History ({consultations.length} visits)</h2>
+        {consultations.length > 0 && <ChartControls label="Filter medical history" value={historyView.filter} onChange={historyView.setFilter} categories={['Consultation', 'Medication', 'Laboratory', 'Imaging']} activities={['Diagnosis recorded', 'Prescription recorded', 'Investigations requested', 'Clinical note recorded']} warning={historyView.warning} />}
 
         {consultations.length === 0 ? (
           <p>No consultation history</p>
         ) : (
           <div className="space-y-4">
-            {consultations.map((consult: any) => (
+            {selectCharts(consultations, historyChart, historyView.filter, historyView.pinned).length === 0 && <p className="text-sm text-slate-500">No visits match these filters. Reset the filters to see all visits.</p>}
+            {selectCharts(consultations, historyChart, historyView.filter, historyView.pinned).map((consult: any) => (
               <Card key={consult.id} className="p-6">
                 <div className="mb-4 flex justify-between items-start gap-3">
                   <div>
@@ -734,6 +748,7 @@ function PatientHistoryContent() {
                       <p className="text-sm text-muted-foreground">Seen by {consult.appointment.doctor.name}</p>
                     )}
                   </div>
+                  <ChartPin title={`visit on ${formatDate(consult.createdAt)}`} pinned={historyView.pinned.has(consult.id)} onClick={() => historyView.toggle(consult.id)} disabled={!historyView.canPin} />
                 </div>
 
                 <div className="mb-4">

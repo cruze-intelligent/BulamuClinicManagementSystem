@@ -11,6 +11,8 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/lib/useAuth';
 import { formatDayTime } from '@/lib/time';
+import { ChartControls, ChartPin } from '@/components/chart-controls';
+import { selectCharts, useChartView } from '@/lib/chart-view';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
@@ -18,11 +20,12 @@ type Status = 'GIVEN' | 'REFUSED' | 'WITHHELD' | 'NOT_AVAILABLE';
 type Order = {
   id: string; medication: string; strength: string | null; dose: string; route: string | null;
   frequency: string; duration: string | null; instructions: string | null; prescribedByName: string; administrationCount: number;
+  createdAt?: string;
   stockMedicine: { id: string; name: string; unit: string; price: number } | null;
   admission: { id: string; bed: string | null; ward: { name: string }; patient: { id: string; name: string; allergies: string } };
   administrations: { id: string; status: Status; doseGiven: string | null; administeredAt: string; note: string | null; givenByName: string; stockQuantity: number | null }[];
 };
-type Inpatient = { id: string; bed: string | null; ward: { name: string }; patient: { id: string; name: string; allergies?: string | null } };
+type Inpatient = { id: string; bed: string | null; admittedAt?: string; ward: { name: string }; patient: { id: string; name: string; allergies?: string | null } };
 
 const localDateTime = (date: Date) => {
   const pad = (value: number) => String(value).padStart(2, '0');
@@ -39,7 +42,8 @@ export default function NursingPage() {
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Order | null>(null);
   const [openedPatientId, setOpenedPatientId] = useState<string | null>(null);
-  const [patientSearch, setPatientSearch] = useState('');
+  const patientCharts = useChartView('nursing-patients');
+  const medicationCharts = useChartView('nursing-medications');
   const [status, setStatus] = useState<Status>('GIVEN');
   const [dose, setDose] = useState('');
   const [stockQuantity, setStockQuantity] = useState('');
@@ -74,9 +78,21 @@ export default function NursingPage() {
   }, [hasRole, load]);
 
   const patients = useMemo(() => {
-    const query = patientSearch.trim().toLocaleLowerCase();
-    return admissions.filter((admission) => !query || `${admission.patient.name} ${admission.ward.name} ${admission.bed ?? ''}`.toLocaleLowerCase().includes(query));
-  }, [admissions, patientSearch]);
+    return selectCharts(admissions, (admission) => {
+      const entries = orders.filter((order) => order.admission.id === admission.id);
+      const dates = entries.flatMap((order) => order.administrations.map((entry) => entry.administeredAt));
+      if (admission.admittedAt) dates.push(admission.admittedAt);
+      return { id: admission.id, title: admission.patient.name, category: admission.ward.name,
+        activity: entries.length ? 'With prescriptions' : 'No prescriptions', search: admission.bed ?? '',
+        at: dates.sort().at(-1), score: entries.reduce((count, order) => count + order.administrationCount, 0) };
+    }, patientCharts.filter, patientCharts.pinned);
+  }, [admissions, orders, patientCharts.filter, patientCharts.pinned]);
+  const openedOrders = orders.filter((order) => order.admission.id === openedPatientId);
+  const shownOrders = selectCharts(openedOrders, (order) => ({ id: order.id, title: order.medication, category: order.route || 'Route not recorded',
+    activity: order.administrations[0] ? statusLabel[order.administrations[0].status] : 'No treatment recorded',
+    at: order.administrations.map((entry) => entry.administeredAt).sort().at(-1) ?? order.createdAt, score: order.administrationCount,
+    search: `${order.strength ?? ''} ${order.dose} ${order.frequency} ${order.prescribedByName}`,
+  }), medicationCharts.filter, medicationCharts.pinned);
   const patientCount = new Set(orders.map((order) => order.admission.id)).size;
 
   const openRecord = (order: Order) => {
@@ -121,8 +137,23 @@ export default function NursingPage() {
 
       {error && <Card role="alert" className="border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">{error}</Card>}
       {admissions.length > 0 && <section aria-label="Inpatients" className="space-y-3">
-        <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">Patients</h2><p className="text-sm text-slate-500">Open a patient to review their medication chart and administered-dose counts.</p></div><Input aria-label="Find inpatient" className="max-w-sm" placeholder="Search patients, wards or beds" value={patientSearch} onChange={(event) => setPatientSearch(event.target.value)} /></div>
-        {patients.map((admission) => { const patientOrders = orders.filter((order) => order.admission.id === admission.id); const expanded = openedPatientId === admission.id; const count = patientOrders.reduce((n, order) => n + order.administrationCount, 0); return <Card key={admission.id} className="overflow-hidden"><button type="button" aria-expanded={expanded} onClick={() => setOpenedPatientId(expanded ? null : admission.id)} className="flex w-full flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-900"><span><strong className="block">{admission.patient.name}</strong><span className="text-sm text-slate-500">{admission.ward.name}{admission.bed ? ` · Bed ${admission.bed}` : ''}</span></span><span className="text-right text-sm"><strong>{patientOrders.length}</strong><span className="block text-xs text-slate-500">prescriptions · {count} doses given</span></span></button>{expanded && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-sm text-slate-500">{patientOrders.length ? 'Medication prescriptions and treatment records for this patient are shown below.' : 'This patient has no active medication prescriptions.'} <Link href={`/wards/admission?id=${admission.id}`} className="underline">Open full chart</Link></p>{canBill && <Link href={`/invoices?q=${encodeURIComponent(admission.patient.name)}`} className="text-sm font-medium text-emerald-800 underline dark:text-emerald-300">Open patient bill</Link>}</div>}</Card>; })}
+        <div><h2 className="text-lg font-semibold">Patients</h2><p className="text-sm text-slate-500">Open a patient to review their medication chart and administered-dose counts. Dates use the latest treatment or admission.</p></div>
+        <ChartControls label="Filter patient charts" searchLabel="Find inpatient" value={patientCharts.filter} onChange={patientCharts.setFilter} categories={admissions.map((admission) => admission.ward.name)} activities={['With prescriptions', 'No prescriptions']} warning={patientCharts.warning} />
+        {patients.map((admission) => {
+          const patientOrders = orders.filter((order) => order.admission.id === admission.id);
+          const expanded = openedPatientId === admission.id;
+          const count = patientOrders.reduce((n, order) => n + order.administrationCount, 0);
+          return <Card key={admission.id} className="overflow-hidden">
+            <div className="flex items-center gap-2 pr-3">
+              <button type="button" aria-expanded={expanded} onClick={() => setOpenedPatientId(expanded ? null : admission.id)} className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3 p-4 text-left hover:bg-slate-50 dark:hover:bg-slate-900">
+                <span><strong className="block">{admission.patient.name}</strong><span className="text-sm text-slate-500">{admission.ward.name}{admission.bed ? ` · Bed ${admission.bed}` : ''}</span></span>
+                <span className="text-right text-sm"><strong>{patientOrders.length}</strong><span className="block text-xs text-slate-500">prescriptions · {count} doses given</span></span>
+              </button>
+              <ChartPin title={`${admission.patient.name} medication chart`} pinned={patientCharts.pinned.has(admission.id)} onClick={() => patientCharts.toggle(admission.id)} disabled={!patientCharts.canPin} />
+            </div>
+            {expanded && <div className="flex flex-wrap items-center justify-between gap-3 border-t p-4"><p className="text-sm text-slate-500">{patientOrders.length ? 'Medication prescriptions and treatment records for this patient are shown below.' : 'This patient has no active medication prescriptions.'} <Link href={`/wards/admission?id=${admission.id}`} className="underline">Open full chart</Link></p>{canBill && <Link href={`/invoices?q=${encodeURIComponent(admission.patient.name)}`} className="text-sm font-medium text-emerald-800 underline dark:text-emerald-300">Open patient bill</Link>}</div>}
+          </Card>;
+        })}
         {patients.length === 0 && <Card className="p-6 text-center text-sm text-slate-500">No patients match that search.</Card>}
       </section>}
       {message && !selected && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-300">{message}</p>}
@@ -134,12 +165,15 @@ export default function NursingPage() {
         </Card>
       ) : (
         <section className="grid gap-4 lg:grid-cols-2" aria-label="Active medication orders">
-          {orders.filter((order) => order.admission.id === openedPatientId).map((order) => {
+          {openedPatientId && <div className="lg:col-span-2"><ChartControls label="Filter medication charts" value={medicationCharts.filter} onChange={medicationCharts.setFilter} categories={openedOrders.map((order) => order.route || 'Route not recorded')} activities={['No treatment recorded', ...Object.values(statusLabel)]} warning={medicationCharts.warning} /></div>}
+          {openedPatientId && openedOrders.length > 0 && shownOrders.length === 0 && <p className="text-sm text-slate-500">No medication charts match these filters. Reset the filters to see all prescriptions.</p>}
+          {shownOrders.map((order) => {
             const allergy = order.admission.patient.allergies && order.admission.patient.allergies !== 'No known allergies';
             return <Card key={order.id} className="overflow-hidden">
               <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div><Link href={`/wards/admission?id=${order.admission.id}`} className="font-semibold hover:underline">{order.admission.patient.name}</Link><p className="text-xs text-slate-500">{order.admission.ward.name}{order.admission.bed ? ` · Bed ${order.admission.bed}` : ''}</p></div>
+                  <ChartPin title={`${order.medication} prescription`} pinned={medicationCharts.pinned.has(order.id)} onClick={() => medicationCharts.toggle(order.id)} disabled={!medicationCharts.canPin} />
                   {allergy && <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-1 text-xs font-semibold text-rose-800 dark:bg-rose-950/60 dark:text-rose-300"><AlertTriangle className="size-3" aria-hidden="true" /> Allergy alert</span>}
                 </div>
                 {allergy && <p className="mt-2 text-xs font-medium text-rose-800 dark:text-rose-300">{order.admission.patient.allergies}</p>}

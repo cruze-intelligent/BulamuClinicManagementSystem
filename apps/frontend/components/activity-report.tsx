@@ -1,5 +1,7 @@
 'use client';
 
+import { ChartBoard } from '@/components/chart-board';
+
 import { useState } from 'react';
 import { Download, Loader2 } from 'lucide-react';
 import { Panel, Stat } from '@/components/report-parts';
@@ -133,46 +135,50 @@ export function ActivityReport() {
             ] as const).map(([label, value]) => <Stat key={label} label={label} value={value} />)}
           </div>
 
-          <Section title={`${BY[choice.period]} by ${BY[choice.period].toLowerCase()}`} note="Outpatients: visits recorded. In the ward: inpatients there at any time in the period.">
-            <table className="w-full min-w-[34rem] text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  <th className="px-2 py-1.5 text-left font-medium">{BY[choice.period]}</th>
-                  {['Outpatients', 'Different patients', 'New patients', 'Admitted', 'Discharged', 'In the ward'].map((h) => <th key={h} className={TH}>{h}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {report.periods.map((p) => (
-                  <tr key={p.key} className="border-b border-slate-100 dark:border-slate-800">
-                    <td className="px-2 py-1.5">{p.label}</td>
-                    {[p.outpatients, p.patientsSeen, p.newPatients, p.admitted, p.discharged, p.inWard].map((v, i) => <td key={i} className={TD}>{v}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
-
-          <Section title="Outpatient visits by age and sex" note="Age at the time of the visit.">
-            <table className="w-full min-w-[26rem] text-sm">
-              <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  <th className="px-2 py-1.5 text-left font-medium">Age group</th>
-                  {['Female', 'Male', 'Sex not recorded', 'Total'].map((h) => <th key={h} className={TH}>{h}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {report.outpatientsByAgeAndSex.map((r) => (
-                  <tr key={r.group} className="border-b border-slate-100 dark:border-slate-800">
-                    <td className="px-2 py-1.5">{r.group}</td>
-                    {[r.female, r.male, r.sexNotRecorded, r.total].map((v, i) => <td key={i} className={`${TD} ${i === 3 ? 'font-semibold' : ''}`}>{v}</td>)}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Section>
-
-          <CountedTable title="Lab tests" note="Each test requested (cancelled ones left out), most requested first." first="Test" rows={report.labTests} periods={report.periods} empty="No lab tests were requested in this period." />
-          <CountedTable title="Imaging" note="Each examination requested (cancelled ones left out)." first="Examination" rows={report.imaging} periods={report.periods} empty="No imaging was requested in this period." />
+          <ChartBoard scope="facility-activity-report" layout="list" items={[
+            {
+              id: "attendance-periods", title: `${BY[choice.period]} by ${BY[choice.period].toLowerCase()}`, category: "Patient attendance", activity: "Patient attendance", score: report.totals.outpatients, content: (<Section title={`${BY[choice.period]} by ${BY[choice.period].toLowerCase()}`} note="Outpatients: visits recorded. In the ward: inpatients there at any time in the period.">
+                <table className="w-full min-w-[34rem] text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                      <th className="px-2 py-1.5 text-left font-medium">{BY[choice.period]}</th>
+                      {['Outpatients', 'Different patients', 'New patients', 'Admitted', 'Discharged', 'In the ward'].map((h) => <th key={h} className={TH}>{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.periods.map((p) => (
+                      <tr key={p.key} className="border-b border-slate-100 dark:border-slate-800">
+                        <td className="px-2 py-1.5">{p.label}</td>
+                        {[p.outpatients, p.patientsSeen, p.newPatients, p.admitted, p.discharged, p.inWard].map((v, i) => <td key={i} className={TD}>{v}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Section>)
+            },
+            {
+              id: "age-sex", title: "Outpatient visits by age and sex", category: "Patient demographics", activity: "Patient demographics", score: report.totals.patientsSeen, content: (<Section title="Outpatient visits by age and sex" note="Age at the time of the visit.">
+                <table className="w-full min-w-[26rem] text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                      <th className="px-2 py-1.5 text-left font-medium">Age group</th>
+                      {['Female', 'Male', 'Sex not recorded', 'Total'].map((h) => <th key={h} className={TH}>{h}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.outpatientsByAgeAndSex.map((r) => (
+                      <tr key={r.group} className="border-b border-slate-100 dark:border-slate-800">
+                        <td className="px-2 py-1.5">{r.group}</td>
+                        {[r.female, r.male, r.sexNotRecorded, r.total].map((v, i) => <td key={i} className={`${TD} ${i === 3 ? 'font-semibold' : ''}`}>{v}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Section>)
+            },
+            { id: "laboratory", title: "Lab tests", category: "Laboratory", activity: "Laboratory", score: report.totals.labTests, content: (<CountedTable title="Lab tests" note="Each test requested (cancelled ones left out), most requested first." first="Test" rows={report.labTests} periods={report.periods} empty="No lab tests were requested in this period." />) },
+            { id: "imaging", title: "Imaging", category: "Imaging", activity: "Imaging", score: report.totals.imaging, content: (<CountedTable title="Imaging" note="Each examination requested (cancelled ones left out)." first="Examination" rows={report.imaging} periods={report.periods} empty="No imaging was requested in this period." />) }
+          ]} />
         </>
       )}
     </div>

@@ -54,5 +54,9 @@ describe('every change a device sends gets an answer, so none waits forever', ()
     const answered = new Set([...body.applied.map((a: any) => a.mutationId), ...body.done, ...body.rejected.map((r: any) => r.mutationId)]);
     expect(answered.has(waitsForAppointment.id)).toBe(false);
     expect(answered.has(badFee.id)).toBe(false);
+    expect(body.deferred).toEqual([
+      { mutationId: badFee.id, reason: 'dependency' },
+      { mutationId: waitsForAppointment.id, reason: 'dependency' },
+    ]);
   });
 });
