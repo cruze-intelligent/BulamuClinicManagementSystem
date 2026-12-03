@@ -33,7 +33,7 @@ describe('system health', () => {
     vi.stubGlobal('fetch', vi.fn(async () => goodResponse()));
     render(<SystemHealthPanel />);
     await screen.findByText('Database response');
-    const graphs = screen.getByRole('group', { name: 'Filter report charts' });
+    const graphs = screen.getByRole('group', { name: 'Filter system charts' });
     fireEvent.click(within(graphs).getByRole('checkbox', { name: 'Pinned only' }));
     expect(screen.getByText('No charts match these filters. Reset the filters to see all charts.')).toBeVisible();
     expect(screen.getByText('Database response')).toBeVisible();
