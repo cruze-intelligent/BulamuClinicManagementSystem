@@ -23,7 +23,7 @@ describe('system health', () => {
       expect(screen.getByText(title)).toBeVisible();
     }
     expect(screen.getByRole('heading', { name: 'API activity' })).toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Database', exact: true })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Database' })).toBeVisible();
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/super-admin\/system$/), expect.objectContaining({
       headers: { Authorization: 'Bearer operator-test-token' }, cache: 'no-store', signal: expect.any(AbortSignal),
     }));
