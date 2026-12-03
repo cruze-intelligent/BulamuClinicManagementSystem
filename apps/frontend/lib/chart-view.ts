@@ -51,13 +51,14 @@ export function useChartView(scope: string) {
   const [warning, setWarning] = useState('');
   const [filter, setFilter] = useState<ChartFilter>({ ...EMPTY_CHART_FILTER });
   useEffect(() => {
+    setFilter({ ...EMPTY_CHART_FILTER });
     const load = () => {
       try { setSaved({ key, ids: key ? readPins(key) : [] }); setWarning(''); }
       catch { setSaved({ key, ids: [] }); setWarning('Your chart pins could not be loaded. Check browser storage permissions.'); }
     };
     load();
     const changed = (event: Event) => {
-      if (event instanceof StorageEvent ? event.key === key : (event as CustomEvent<string>).detail === key) load();
+      if (event instanceof StorageEvent ? event.key === key || event.key === null : (event as CustomEvent<string>).detail === key) load();
     };
     window.addEventListener('storage', changed);
     window.addEventListener(PINS_CHANGED, changed);

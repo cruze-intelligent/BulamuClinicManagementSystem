@@ -222,7 +222,7 @@ export default function ReportsPage() {
                     </Panel>)
                   }] : []),
                   {
-                    id: "surveillance", title: "2. Epidemic-prone diseases", category: "Disease surveillance", activity: "Disease surveillance", score: hmis.section2_epidemicSurveillance.length, content: (<Panel title="2. Epidemic-prone diseases" note="Cases among the month's visits.">
+                    id: "surveillance", title: "2. Epidemic-prone diseases", category: "Disease surveillance", activity: "Disease surveillance", score: hmis.section2_epidemicSurveillance.reduce((sum: number, row: { cases: number }) => sum + row.cases, 0), content: (<Panel title="2. Epidemic-prone diseases" note="Cases among the month's visits.">
                       <CountTable head={['Condition', 'Cases']} rows={hmis.section2_epidemicSurveillance.map((r: { condition: string; cases: number }) => [r.condition, r.cases])} />
                     </Panel>)
                   },
@@ -257,7 +257,7 @@ export default function ReportsPage() {
                     </Panel>)
                   },
                   {
-                    id: "services", title: "6. Other services", category: "Clinical services", activity: "Clinical services", score: 0, content: (<Panel title="6. Other services">
+                    id: "services", title: "6. Other services", category: "Clinical services", activity: "Clinical services", score: Object.values(hmis.section6_services.byTag as Record<string, number>).reduce((sum, count) => sum + count, 0), content: (<Panel title="6. Other services">
                       <CountTable head={['Service', 'Visits']} rows={Object.entries(hmis.section6_services.byTag as Record<string, number>).map(([t, n]) => [label(t), n])} empty="None recorded this month." />
                     </Panel>)
                   },
