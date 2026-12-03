@@ -49,9 +49,10 @@ export function useChartView(scope: string) {
   const key = user?.id ? `${CHART_PINS_PREFIX}${encodeURIComponent(user.clinicId || 'platform')}:${encodeURIComponent(user.id)}:${scope}` : null;
   const [saved, setSaved] = useState<{ key: string | null; ids: string[] }>({ key: null, ids: [] });
   const [warning, setWarning] = useState('');
-  const [filter, setFilter] = useState<ChartFilter>({ ...EMPTY_CHART_FILTER });
+  const [selection, setSelection] = useState<{ key: string | null; value: ChartFilter }>(() => ({ key, value: { ...EMPTY_CHART_FILTER } }));
+  const filter = selection.key === key ? selection.value : EMPTY_CHART_FILTER;
+  const setFilter = useCallback((value: ChartFilter) => setSelection({ key, value }), [key]);
   useEffect(() => {
-    setFilter({ ...EMPTY_CHART_FILTER });
     const load = () => {
       try { setSaved({ key, ids: key ? readPins(key) : [] }); setWarning(''); }
       catch { setSaved({ key, ids: [] }); setWarning('Your chart pins could not be loaded. Check browser storage permissions.'); }

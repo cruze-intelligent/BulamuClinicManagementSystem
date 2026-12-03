@@ -104,7 +104,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       <div
         className={
           showSidebar
-            ? `min-h-screen bg-slate-50 px-4 pb-20 pt-4 sm:px-6 sm:pb-24 sm:pt-6 transition-[padding] duration-200 dark:bg-slate-950 ${collapsed ? 'lg:pl-[6.5rem]' : 'lg:pl-72'}`
+            ? `min-h-screen bg-slate-50 px-4 pb-20 pt-4 sm:px-6 sm:pb-24 sm:pt-6 lg:transition-[padding] duration-200 motion-reduce:transition-none dark:bg-slate-950 ${collapsed ? 'lg:pl-[6.5rem]' : 'lg:pl-72'}`
             : ''
         }
       >

@@ -15,6 +15,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('personal chart pins and filters', () => {
+  it('keeps the first filter selection and resets it immediately when the user changes', () => {
+    const view = render(<ChartBoard scope="test" items={items} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pinned only' }));
+    expect(screen.getByRole('checkbox', { name: 'Pinned only' })).toBeChecked();
+    expect(screen.getByText(/No charts match these filters/)).toBeVisible();
+    localStorage.setItem('user', JSON.stringify({ id: 'user-b', clinicId: 'clinic-a', role: 'NURSE' }));
+    view.rerender(<ChartBoard scope="test" items={items} />);
+    expect(screen.getByRole('checkbox', { name: 'Pinned only' })).not.toBeChecked();
+    expect(screen.getByText('Laboratory totals')).toBeVisible();
+  });
+
   it('pins a chart first, persists it after reopening, and does not write clinical data', () => {
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const first = render(<ChartBoard scope="test" items={items} />);
