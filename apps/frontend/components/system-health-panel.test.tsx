@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { systemReport } from '@/test-fixtures/system-report';
 
 const auth = vi.hoisted(() => ({ operator: true }));
@@ -19,12 +19,29 @@ describe('system health', () => {
     render(<SystemHealthPanel />);
     expect(screen.getByRole('status')).toHaveTextContent('Checking system health');
     expect(await screen.findByText('Database response')).toBeVisible();
-    for (const title of ['Server uptime', 'Memory in use', 'Documents stored', 'Integrations and configuration', 'API activity', 'Database', 'Email delivery']) {
+    for (const title of ['Server uptime', 'Memory in use', 'Documents stored', 'Integrations and configuration', 'Email delivery']) {
       expect(screen.getByText(title)).toBeVisible();
     }
+    expect(screen.getByRole('heading', { name: 'API activity' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Database', exact: true })).toBeVisible();
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/super-admin\/system$/), expect.objectContaining({
       headers: { Authorization: 'Bearer operator-test-token' }, cache: 'no-store', signal: expect.any(AbortSignal),
     }));
+  });
+
+  it('keeps health readings, email tests and sample tools visible when graph filters hide every graph', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => goodResponse()));
+    render(<SystemHealthPanel />);
+    await screen.findByText('Database response');
+    const graphs = screen.getByRole('group', { name: 'Filter report charts' });
+    fireEvent.click(within(graphs).getByRole('checkbox', { name: 'Pinned only' }));
+    expect(screen.getByText('No charts match these filters. Reset the filters to see all charts.')).toBeVisible();
+    expect(screen.getByText('Database response')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send test email' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send sample documents' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Send sample emails' })).toBeEnabled();
+    fireEvent.click(within(graphs).getByRole('button', { name: 'Reset chart filters' }));
+    expect(screen.getByRole('heading', { name: 'Busiest endpoints' })).toBeVisible();
   });
 
   it('makes failures visible and recovers when the operator retries', async () => {
