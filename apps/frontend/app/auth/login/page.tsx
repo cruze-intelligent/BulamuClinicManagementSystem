@@ -242,7 +242,7 @@ export default function LoginPage() {
                     ? 'Bulamu responded, but the service is not ready. Please retry shortly; contact support if this continues.'
                     : connection === 'offline'
                       ? 'This device reports that it is offline. Reconnect to Wi-Fi or mobile data, then retry.'
-                      : 'This browser could not reach Bulamu. If other sites work, try another Wi-Fi network or a mobile hotspot and contact support with this result. Keep site data and saved work.'}</p>}
+                      : 'This browser could not confirm a connection to Bulamu in time. The service may still be starting. If other sites work, try another Wi-Fi network or a mobile hotspot and contact support with this result. Keep site data and saved work.'}</p>}
               </div>}
               {loading && slow && <p role="status" className="text-sm text-slate-500 dark:text-slate-400">{SLOW_REQUEST_MESSAGE}</p>}
               <Button type="submit" className="h-11 w-full text-base" disabled={loading}>

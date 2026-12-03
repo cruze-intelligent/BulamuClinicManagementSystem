@@ -53,12 +53,14 @@ const APP_SHELL = [
 const OFFLINE_PAGE = "/offline/";
 // How long a page may take from the network before the saved copy is shown.
 const SLOW_NETWORK_MS = 3000;
-const NETWORK_TIMEOUT_MS = 12_000;
+const NETWORK_TIMEOUT_MS = 30_000;
+const ASSET_TIMEOUT_MS = 90_000;
 let lastNetworkIssue = null;
 
 async function networkFetch(input, init = {}) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), NETWORK_TIMEOUT_MS);
+  const path = new URL(typeof input === 'string' ? input : input.url, self.location.origin).pathname;
+  const timer = setTimeout(() => controller.abort(), path.startsWith('/_next/static/') ? ASSET_TIMEOUT_MS : NETWORK_TIMEOUT_MS);
   try {
     const response = await fetch(input, { ...init, signal: controller.signal });
     if (!response.ok || response.status === 204 || response.status === 205) return response;
@@ -85,7 +87,7 @@ async function mapLimited(values, work, limit = 3) {
   }));
 }
 
-async function connectionFallback(event) {
+async function connectionFallback() {
   lastNetworkIssue = Date.now();
   const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of clients) client.postMessage({ type: 'BULAMU_CONNECTION_FALLBACK' });

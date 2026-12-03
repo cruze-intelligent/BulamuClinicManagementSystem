@@ -65,14 +65,14 @@ describe('the offline shell on a connected but unreliable network', () => {
     const event = shell.dispatch('fetch', '/patients/', true);
     await vi.advanceTimersByTimeAsync(3000);
     expect(await (await event.response!).text()).toBe('Saved patients page');
-    await vi.advanceTimersByTimeAsync(9000); await event.finish();
+    await vi.advanceTimersByTimeAsync(27000); await event.finish();
     expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 
   it('shows useful recovery text when the network hangs and there is no saved page', async () => {
     const shell = worker((_input, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('Load failed')))));
     const event = shell.dispatch('fetch', '/nursing/', true);
-    await vi.advanceTimersByTimeAsync(12000);
+    await vi.advanceTimersByTimeAsync(30000);
     const response = await event.response!;
     expect(response.status).toBe(503);
     expect(await response.text()).toContain('keep site data and saved work');
