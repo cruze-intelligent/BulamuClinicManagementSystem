@@ -1,4 +1,5 @@
 import { notifyUserWarning } from './user-warnings';
+import { requestDeadline } from './request-deadline';
 
 /**
  * Opens a document Bulamu printed (a medical form, results, a discharge
@@ -129,13 +130,14 @@ function showInTab(tab: Window, blob: Blob, fileName: string, isPdf: boolean) {
  */
 export async function openDocument(url: string, token: string | null, fallbackName = 'document.pdf') {
   const tab = window.open('', '_blank');
+  const deadline = requestDeadline(45_000);
   try {
     if (tab) {
       tab.document.title = 'Opening the document...';
       tab.document.body.style.cssText = 'font-family: system-ui, sans-serif; padding: 24px; color: #334155';
       tab.document.body.textContent = 'Opening the document...';
     }
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(45_000) });
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: deadline.signal });
     if (!res.ok) throw await failure(res, 'The document could not be opened. Please try again.');
     const blob = await res.blob();
     const fileName = fileNameFrom(res.headers.get('Content-Disposition')) ?? fallbackName;
@@ -152,7 +154,7 @@ export async function openDocument(url: string, token: string | null, fallbackNa
     showInTab(tab, blob, fileName, isPdf);
   } catch (error) {
     tab?.close();
-    const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
+    const timedOut = deadline.signal.aborted || error instanceof DOMException && error.name === 'TimeoutError';
     const message = timedOut
       ? 'Opening the document timed out. Check your connection and try again; if this continues, the server may be slow.'
       : !navigator.onLine
@@ -163,5 +165,5 @@ export async function openDocument(url: string, token: string | null, fallbackNa
     notifyUserWarning(message);
     if (timedOut || !navigator.onLine || error instanceof TypeError) throw new Error(message);
     throw error;
-  }
+  } finally { deadline.dispose(); }
 }

@@ -1,3 +1,5 @@
+import { fetchPageRead, isApiAddress } from './api-connection';
+
 // The staff sign-in on this device: when it runs out, how it ends, and what
 // "Keep me signed in" remembers.
 
@@ -72,13 +74,13 @@ export function watchForEndedSession(onEnded: () => void): () => void {
   if (!apiUrl) return () => {};
 
   const wrapped: typeof window.fetch = async (input, init) => {
-    const response = await original(input, init);
+    const isApi = isApiAddress(input, apiUrl);
+    const response = await (isApi ? fetchPageRead(original, input, init) : original(input, init));
     if (response.status !== 401) return response;
     try {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const token = localStorage.getItem('token');
       const sent = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('Authorization');
-      if (url.startsWith(apiUrl) && token && sent === `Bearer ${token}`) {
+      if (isApi && token && sent === `Bearer ${token}`) {
         const body = await response.clone().json().catch(() => null);
         if (body?.reason === 'SESSION_ENDED') onEnded();
       }

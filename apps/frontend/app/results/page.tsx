@@ -9,6 +9,7 @@ import { getCurrentClinicId } from '@/lib/local-first';
 import { openPdfWithAuth } from '@/lib/download';
 import { groupResults, imagingItem, labItem, printUrl, type ResultGroup, type ResultItem } from '@/lib/results';
 import { mergeResultRefresh, readResultsCache, resultsCacheKey, writeResultsCache } from '@/lib/results-cache';
+import { requestDeadline } from '@/lib/request-deadline';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
 const dayText = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -51,18 +52,19 @@ export default function ResultsPage() {
       setItems(cached.items);
       setStale(true);
     }
+    const deadline = requestDeadline(20_000);
     try {
       if (!clinicId) throw new Error('This session has no facility. Sign in again and retry.');
       const headers = { Authorization: `Bearer ${token}` };
       const [labResult, imagingResult] = await Promise.allSettled([
-        fetch(`${API}/lab/clinic/${clinicId}`, { headers, signal: AbortSignal.timeout(20_000) }).then(async (response) => {
+        fetch(`${API}/lab/clinic/${clinicId}`, { headers, signal: deadline.signal }).then(async (response) => {
           if (!response.ok) throw new Error(`Lab results refresh failed (${response.status}).`);
           const data = await response.json();
           if (!Array.isArray(data.tests)) throw new Error('The server returned an incomplete lab results list.');
           return data.tests.map(labItem).filter(Boolean) as ResultItem[];
         }),
         // Imaging reports of the last 30 days, for those who see imaging.
-        fetch(`${API}/imaging?status=REPORTED`, { headers, signal: AbortSignal.timeout(20_000) }).then(async (response) => {
+        fetch(`${API}/imaging?status=REPORTED`, { headers, signal: deadline.signal }).then(async (response) => {
           if (!response.ok) throw new Error(`Imaging reports refresh failed (${response.status}).`);
           const data = await response.json();
           if (!Array.isArray(data.requests)) throw new Error('The server returned an incomplete imaging reports list.');
@@ -94,6 +96,7 @@ export default function ResultsPage() {
         : `${why} Your results have not been cleared. Retry when the connection is available.`);
       console.warn('Results refresh failed:', loadError);
     } finally {
+      deadline.dispose();
       setLoading(false);
     }
   }, []);

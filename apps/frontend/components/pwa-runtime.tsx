@@ -34,7 +34,7 @@ function isPlatformAdmin() {
 const BACKGROUND_SYNC_MS = 2 * 60_000;
 
 export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
-  const [online, setOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
   // Saved here but refused by the server - listed on Sync activity to enter again.
   const [notSaved, setNotSaved] = useState(0);
@@ -163,6 +163,16 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
         .catch(console.error);
     }
 
+    const onWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'BULAMU_CONNECTION_FALLBACK') {
+        setUserWarning('Bulamu opened a saved page because the site connection is slow or temporarily unavailable. Other websites may still work. Keep saved work and site data; retry when the service is reachable.');
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onWorkerMessage);
+      navigator.serviceWorker.ready?.then((registration) => registration.active?.postMessage({ type: 'BULAMU_CONNECTION_STATUS' })).catch(() => {});
+    }
+
     const sync = async () => {
       const isOnline = navigator.onLine;
       setOnline(isOnline);
@@ -227,6 +237,7 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
       window.removeEventListener('beforeinstallprompt', beforeInstallPrompt);
       window.removeEventListener(INSTALL_PROMPT_EVENT, installPromptChanged);
       window.removeEventListener(USER_WARNING_EVENT, onUserWarning);
+      if ('serviceWorker' in navigator) navigator.serviceWorker.removeEventListener('message', onWorkerMessage);
     };
   }, [refreshPending, syncData]);
 

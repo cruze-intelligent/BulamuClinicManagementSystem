@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { requestDeadline } from './request-deadline';
+
+let warming: Promise<void> | null = null;
 
 // The API runs on a hosting tier that puts it to sleep after ~15 minutes
 // without traffic, and the first request afterwards can take up to a minute
@@ -7,8 +10,11 @@ import { useEffect, useState } from 'react';
 // the form is submitted.
 export function warmUpBackend() {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
-  if (!apiUrl) return;
-  fetch(`${apiUrl}/health/connection`, { cache: 'no-store' }).catch(() => {});
+  if (!apiUrl || warming) return;
+  const deadline = requestDeadline(90_000);
+  warming = fetch(`${apiUrl}/health/connection`, { cache: 'no-store', signal: deadline.signal })
+    .then(() => {}, () => {})
+    .finally(() => { deadline.dispose(); warming = null; });
 }
 
 export function useWarmUpBackend() {

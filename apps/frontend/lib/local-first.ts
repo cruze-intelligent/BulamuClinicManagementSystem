@@ -2,6 +2,7 @@ import type { Allergy, AllergyStatus } from "./allergy";
 import { assertCanSave, markSubscriptionLapsed, SubscriptionRequiredError } from "./subscription-state";
 import { rememberServerTime, serverNowIso } from "./time";
 import { rememberDepartments } from "./departments";
+import { requestDeadline } from './request-deadline';
 
 export type LocalPatient = {
   id: string;
@@ -1276,12 +1277,18 @@ async function flushOnce() {
   for (const batch of syncBatches(operations)) {
     if (!navigator.onLine || getCurrentClinicId() !== clinicId || localStorage.getItem('token') !== token) break;
     const pushedAt = Date.now();
-    const response = await fetch(`${apiUrl}/sync/push`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({ operations: batch }),
-      signal: AbortSignal.timeout(60_000),
-    });
+    const deadline = requestDeadline(60_000);
+    let response: Response;
+    let data;
+    try {
+      response = await fetch(`${apiUrl}/sync/push`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ operations: batch }),
+        signal: deadline.signal,
+      });
+      data = await response.json().catch(() => null);
+    } finally { deadline.dispose(); }
 
     // Saved on this device before the subscription ended (or before this device
     // knew). They stay queued and go up as soon as the facility renews.
@@ -1290,7 +1297,6 @@ async function flushOnce() {
       throw new SubscriptionRequiredError();
     }
 
-    const data = await response.json().catch(() => null);
     if (!response.ok || !data?.success) {
       const message = response.status === 413
         ? 'A saved change is too large to send. Keep it on this device and contact support; do not clear site data.'
@@ -1364,11 +1370,12 @@ export async function pullSyncUpdates(clinicId: string): Promise<PullSyncResult>
 
   const lastSyncedAt = localStorage.getItem(`lastSyncedAt_${clinicId}`) || new Date(0).toISOString();
 
+  const deadline = requestDeadline(60_000);
   try {
     const pulledAt = Date.now();
     const response = await fetch(`${apiUrl}/sync/pull?clinicId=${clinicId}&lastSyncedAt=${encodeURIComponent(lastSyncedAt)}`, {
       headers: getAuthHeaders(),
-      signal: AbortSignal.timeout(60_000),
+      signal: deadline.signal,
     });
     if (response.status === 401 || response.status === 403) return { ok: false, reason: 'authorization', status: response.status };
     if (!response.ok) return { ok: false, reason: 'server', status: response.status };
@@ -1395,5 +1402,5 @@ export async function pullSyncUpdates(clinicId: string): Promise<PullSyncResult>
   } catch (err) {
     console.error("Delta pull failed:", err);
     return { ok: false, reason: navigator.onLine ? 'connection' : 'offline' };
-  }
+  } finally { deadline.dispose(); }
 }

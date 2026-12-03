@@ -59,6 +59,9 @@ Before merging to `ras` (which deploys production), require a passing full CI ru
 - After deployment, confirm the frontend marker, backend release, database connection and relevant live assets. Report any remaining limitation separately from successful checks.
 - Before publishing frontend files, the deployment checks that its commit is still the current `ras` commit. Re-running an older workflow must never replace a newer release.
 - Keep the Prisma CLI and client on the same version. Security overrides for `@prisma/config` pin patched `effect` and `deepmerge-ts` dependencies while retaining Prisma 6; validate generation, builds, database tests and migrations before changing or removing them.
+- Shared chart filters must fit their actual panel width. Check dates, long activity/category values, pinned-only and reset controls at phone, iPad portrait/landscape and desktop widths, with larger text. Use container-sized columns, explicit minimum widths and label spacing; viewport breakpoints alone do not account for sidebars or nested cards.
+- A working internet indicator does not establish that Bulamu is reachable. Sign-in must distinguish server errors, rate limits and transport failures, offer a bounded service/database connection check and preserve local work. Only an interrupted sign-in gets one transport retry; never automatically retry clinical writes. Use cancellable request deadlines that work without `AbortSignal.timeout`.
+- Verify saved-page recovery on network stalls and HTTP server errors, validate script/page-data content types before caching, limit update downloads and retain the preceding release for open tabs. Include nursing, imaging, results and notes in the offline shell. Deployment reports must distinguish completed jobs from optional steps that were skipped or unsupported, including SSH cron installation; success alone does not prove an hPanel cron ran.
 
 ## Core Capabilities
 

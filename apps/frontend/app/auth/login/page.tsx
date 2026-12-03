@@ -12,6 +12,8 @@ import { CompanyName } from '@/components/company-credit';
 import { BrandLockup } from '@/components/brand';
 import { SLOW_REQUEST_MESSAGE, useSlowNotice, useWarmUpBackend } from '@/lib/backend-warmup';
 import { liveSessionUser, REMEMBERED_EMAIL_KEY, sessionEndMessage } from '@/lib/staff-session';
+import { checkBackendConnection, CONNECTION_MESSAGE, SERVICE_MESSAGE, type ConnectionCheck } from '@/lib/api-connection';
+import { signInRequest } from '@/lib/sign-in-request';
 
 const REQUEST_TIMEOUT_MS = 90_000;
 
@@ -51,6 +53,9 @@ export default function LoginPage() {
   const [patientSignIn, setPatientSignIn] = useState(false);
   const [remember, setRemember] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [connectionHelp, setConnectionHelp] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
+  const [connection, setConnection] = useState<ConnectionCheck | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -70,25 +75,49 @@ export default function LoginPage() {
 
   useWarmUpBackend();
   const slow = useSlowNotice(loading);
+  const checkConnection = async () => {
+    setCheckingConnection(true);
+    setConnection(null);
+    try { setConnection(await checkBackendConnection()); }
+    finally { setCheckingConnection(false); }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setPatientSignIn(false);
+    setConnectionHelp(false);
+    setConnection(null);
     setLoading(true);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
+      const response = await signInRequest(`${process.env.NEXT_PUBLIC_API_URL}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({ email, password, remember }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
+
+      if (response.status === 429) {
+        setError('Too many sign-in attempts. Please wait a few minutes before trying again.');
+        return;
+      }
+
+      if (!response.ok && response.status >= 500) {
+        setConnectionHelp(true);
+        setError(SERVICE_MESSAGE);
+        return;
+      }
+      if (!data) {
+        setConnectionHelp(true);
+        setError('Bulamu returned an unexpected response. Please retry shortly or check the connection below.');
+        return;
+      }
 
       if (data.success) {
         localStorage.setItem('token', data.token);
@@ -104,11 +133,12 @@ export default function LoginPage() {
             : loginErrorMessage(data.reason, data.rejectionReason) || 'Invalid email or password'
         );
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      setConnectionHelp(true);
       setError(
-        err?.name === 'AbortError'
+        typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError'
           ? 'Bulamu took too long to respond. Please try again.'
-          : "We couldn't reach Bulamu. Please check your internet connection and try again."
+          : CONNECTION_MESSAGE
       );
     } finally {
       clearTimeout(timeout);
@@ -203,6 +233,17 @@ export default function LoginPage() {
                   )}
                 </p>
               )}
+              {connectionHelp && <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+                <p>Other websites can work even when the connection to Bulamu is interrupted. Keep this page open while the service starts, then retry sign-in.</p>
+                <Button type="button" variant="outline" size="sm" disabled={checkingConnection || loading} onClick={() => void checkConnection()}>{checkingConnection ? 'Checking connection…' : 'Check Bulamu connection'}</Button>
+                {connection && <p role="status">{connection === 'ready'
+                  ? 'Bulamu and its database are reachable from this browser now. Retry sign-in.'
+                  : connection === 'starting'
+                    ? 'Bulamu responded, but the service is not ready. Please retry shortly; contact support if this continues.'
+                    : connection === 'offline'
+                      ? 'This device reports that it is offline. Reconnect to Wi-Fi or mobile data, then retry.'
+                      : 'This browser could not reach Bulamu. If other sites work, try another Wi-Fi network or a mobile hotspot and contact support with this result. Keep site data and saved work.'}</p>}
+              </div>}
               {loading && slow && <p role="status" className="text-sm text-slate-500 dark:text-slate-400">{SLOW_REQUEST_MESSAGE}</p>}
               <Button type="submit" className="h-11 w-full text-base" disabled={loading}>
                 {loading ? 'Signing in...' : 'Sign in'}

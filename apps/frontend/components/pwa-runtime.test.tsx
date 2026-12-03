@@ -28,10 +28,21 @@ beforeEach(() => {
   queue.push.mockReset().mockImplementation(async () => { queue.pending = 0; return { synced: 1, pending: 0 }; });
   queue.pull.mockReset().mockResolvedValue({ ok: true });
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const settle = async () => { await act(async () => {}); };
 
 describe('automatic sync recovery', () => {
+  it('explains when a saved page opens even though other websites work', async () => {
+    const serviceWorker = Object.assign(new EventTarget(), { ready: Promise.resolve({ active: { postMessage: vi.fn() } }) });
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker });
+    render(<PwaRuntime />);
+    await settle();
+    await act(async () => { serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'BULAMU_CONNECTION_FALLBACK' } })); });
+    expect(screen.getByRole('alert')).toHaveTextContent('Other websites may still work');
+    expect(screen.getByRole('alert')).toHaveTextContent('Keep saved work and site data');
+    expect((await serviceWorker.ready).active.postMessage).toHaveBeenCalledWith({ type: 'BULAMU_CONNECTION_STATUS' });
+  });
+
   it('sends work immediately when the device reconnects', async () => {
     online = false;
     render(<PwaRuntime />);
