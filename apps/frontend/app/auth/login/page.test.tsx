@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CONNECTION_MESSAGE, SERVICE_MESSAGE } from '@/lib/api-connection';
+import { renderToString } from 'react-dom/server';
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -16,6 +17,30 @@ function submit() {
 }
 
 describe('staff sign-in connection guidance', () => {
+  it('keeps server-rendered fields disabled until hydration can preserve typed input', () => {
+    const html = renderToString(<LoginPage />);
+    expect(html).toContain('Preparing secure sign-in');
+    expect(html).toMatch(/id="email"[^>]*disabled=""/);
+    expect(html).toMatch(/id="password"[^>]*disabled=""/);
+  });
+
+  it('reports blocked browser storage after an accepted sign-in without erasing drafts', async () => {
+    localStorage.setItem('bulamu:draft:test', 'saved work');
+    const original = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(this: Storage, key: string, value: string) {
+      if (key === 'user') throw new DOMException('Storage full', 'QuotaExceededError');
+      return original.call(this, key, value);
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ success: true, token: 'fictional-token', user: { id: 'fictional-user' } })));
+    submit();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bulamu accepted your sign-in');
+    expect(screen.getByRole('alert')).toHaveTextContent('browser could not save your session');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(CONNECTION_MESSAGE);
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('bulamu:draft:test')).toBe('saved work');
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it('explains a server restart and checks the service and database from this browser', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(new Response('<html>Starting</html>', { status: 503 }))
       .mockResolvedValueOnce(Response.json({ status: 'ok', database: 'ok' }));

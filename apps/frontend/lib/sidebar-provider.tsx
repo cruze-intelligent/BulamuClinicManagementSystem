@@ -23,7 +23,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   useEffect(() => {
-    setCollapsed(localStorage.getItem(STORAGE_KEY) === 'true');
+    try { setCollapsed(localStorage.getItem(STORAGE_KEY) === 'true'); } catch { /* Keep the sidebar usable without saved preferences. */ }
   }, []);
 
   // Close the mobile drawer on every navigation so it never stays open
@@ -35,7 +35,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
-      localStorage.setItem(STORAGE_KEY, String(next));
+      try { localStorage.setItem(STORAGE_KEY, String(next)); } catch { /* The sidebar still works for this visit. */ }
       return next;
     });
   }, []);

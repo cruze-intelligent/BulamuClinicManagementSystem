@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { CompanyName } from '@/components/company-credit';
 import { BrandLockup } from '@/components/brand';
 import { SLOW_REQUEST_MESSAGE, useSlowNotice, useWarmUpBackend } from '@/lib/backend-warmup';
-import { liveSessionUser, REMEMBERED_EMAIL_KEY, sessionEndMessage } from '@/lib/staff-session';
+import { liveSessionUser, REMEMBERED_EMAIL_KEY, SESSION_STORAGE_MESSAGE, sessionEndMessage } from '@/lib/staff-session';
 import { checkBackendConnection, CONNECTION_MESSAGE, SERVICE_MESSAGE, type ConnectionCheck } from '@/lib/api-connection';
 import { signInRequest } from '@/lib/sign-in-request';
 
@@ -48,6 +48,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   // A patient's sign-in typed here: the error points to the Patient Portal.
   const [patientSignIn, setPatientSignIn] = useState(false);
@@ -59,18 +60,19 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
+    setReady(true);
     // Still signed in (e.g. "Keep me signed in") - no need for the form.
     const signedIn = liveSessionUser();
     if (signedIn) {
       router.replace(signedIn.role === 'SUPER_ADMIN' ? '/super-admin' : '/dashboard');
       return;
     }
-    const remembered = localStorage.getItem(REMEMBERED_EMAIL_KEY);
-    if (remembered) {
-      setEmail(remembered);
-      setRemember(true);
-    }
-    setNotice(sessionEndMessage(new URLSearchParams(window.location.search).get('session')));
+    const params = new URLSearchParams(window.location.search);
+    try {
+      const remembered = localStorage.getItem(REMEMBERED_EMAIL_KEY);
+      if (remembered) { setEmail(remembered); setRemember(true); }
+      setNotice(params.get('storage') === 'blocked' ? SESSION_STORAGE_MESSAGE : sessionEndMessage(params.get('session')));
+    } catch { setNotice(SESSION_STORAGE_MESSAGE); }
   }, [router]);
 
   useWarmUpBackend();
@@ -120,10 +122,18 @@ export default function LoginPage() {
       }
 
       if (data.success) {
-        localStorage.setItem('token', data.token);
-        localStorage.setItem('user', JSON.stringify(data.user));
-        if (remember) localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim());
-        else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        try {
+          localStorage.setItem('token', data.token);
+          localStorage.setItem('user', JSON.stringify(data.user));
+        } catch {
+          try { localStorage.removeItem('token'); localStorage.removeItem('user'); } catch { /* Storage is blocked. */ }
+          setError(`Bulamu accepted your sign-in. ${SESSION_STORAGE_MESSAGE}`);
+          return;
+        }
+        try {
+          if (remember) localStorage.setItem(REMEMBERED_EMAIL_KEY, email.trim());
+          else localStorage.removeItem(REMEMBERED_EMAIL_KEY);
+        } catch { /* Remembering the email is optional; the session is saved. */ }
         router.push(data.user.role === 'SUPER_ADMIN' ? '/super-admin' : '/dashboard');
       } else {
         setPatientSignIn(data.reason === 'PATIENT_ACCOUNT');
@@ -194,26 +204,28 @@ export default function LoginPage() {
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">Sign in with the email address your facility set up for you.</p>
 
           <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-            <form onSubmit={handleLogin} className="space-y-5">
+            <form onSubmit={handleLogin} aria-busy={!ready || loading} className="space-y-5">
+              {!ready && <p role="status" className="text-sm text-slate-500">Preparing secure sign-in…</p>}
               {notice && !error && (
                 <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{notice}</p>
               )}
               <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
-                <Input id="email" name="email" type="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="h-11" value={email} onChange={(e) => setEmail(e.target.value)} required />
+                <Input id="email" name="email" type="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="h-11" value={email} onChange={(e) => setEmail(e.target.value)} disabled={!ready} required />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="password">Password</Label>
                   <a href="/auth/forgot-password" className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400">Forgot password?</a>
                 </div>
-                <PasswordInput id="password" name="password" autoComplete="current-password" className="[&_input]:h-11" value={password} onChange={(e) => setPassword(e.target.value)} required />
+                <PasswordInput id="password" name="password" autoComplete="current-password" className="[&_input]:h-11" value={password} onChange={(e) => setPassword(e.target.value)} disabled={!ready} required />
               </div>
               <div className="flex items-start gap-2">
                 <input
                   id="remember"
                   type="checkbox"
                   checked={remember}
+                  disabled={!ready}
                   onChange={(e) => setRemember(e.target.checked)}
                   className="mt-0.5 size-4 rounded border-slate-300 accent-emerald-600"
                 />
@@ -245,7 +257,7 @@ export default function LoginPage() {
                       : 'This browser could not confirm a connection to Bulamu in time. The service may still be starting. If other sites work, try another Wi-Fi network or a mobile hotspot and contact support with this result. Keep site data and saved work.'}</p>}
               </div>}
               {loading && slow && <p role="status" className="text-sm text-slate-500 dark:text-slate-400">{SLOW_REQUEST_MESSAGE}</p>}
-              <Button type="submit" className="h-11 w-full text-base" disabled={loading}>
+              <Button type="submit" className="h-11 w-full text-base" disabled={!ready || loading}>
                 {loading ? 'Signing in...' : 'Sign in'}
                 {!loading && <ArrowRight className="size-4" aria-hidden="true" />}
               </Button>

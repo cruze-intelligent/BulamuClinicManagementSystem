@@ -31,7 +31,8 @@ function parse(raw: string | null): AuthUser {
 export function useAuth(): Auth {
   if (typeof window === 'undefined') return SIGNED_OUT;
 
-  const raw = localStorage.getItem('user');
+  let raw: string | null = null;
+  try { raw = localStorage.getItem('user'); } catch { /* Blocked storage behaves as signed out. */ }
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     const user = parse(raw);

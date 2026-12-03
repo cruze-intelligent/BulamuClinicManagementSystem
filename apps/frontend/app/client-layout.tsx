@@ -44,8 +44,9 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       setAuthChecked(false);
       router.replace(loginPathFor(reason));
     };
-    const token = localStorage.getItem('token');
-    const user = localStorage.getItem('user');
+    let token: string | null; let user: string | null;
+    try { token = localStorage.getItem('token'); user = localStorage.getItem('user'); }
+    catch { setAuthChecked(false); router.replace('/auth/login?storage=blocked'); return; }
     if (!token || !user) {
       setAuthChecked(false);
       router.replace('/auth/login');

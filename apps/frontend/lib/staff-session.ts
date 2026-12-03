@@ -4,6 +4,7 @@ import { fetchPageRead, isApiAddress } from './api-connection';
 // "Keep me signed in" remembers.
 
 export const REMEMBERED_EMAIL_KEY = 'rememberedEmail';
+export const SESSION_STORAGE_MESSAGE = 'This browser could not save your session. Allow website data for Bulamu or use a browser window that permits storage. Keep existing site data and unsynced work.';
 
 export type SessionEndReason = 'expired' | 'ended';
 
