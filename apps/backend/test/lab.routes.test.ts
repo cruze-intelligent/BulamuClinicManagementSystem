@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import { buildTestApp, seedClinic, seedUser, loginAs, authHeader } from './helpers';
 import { resetDb } from './db';
 import { prisma } from '../src/lib/prisma';
+import { pdfText } from './pdf-text';
 
 describe('lab routes', () => {
   let app: FastifyInstance;
@@ -67,5 +68,63 @@ describe('lab routes', () => {
       payload: { results: 'tampered', status: 'COMPLETED' },
     });
     expect(response.statusCode).toBe(403);
+  });
+
+  it('shares defaults only within the facility and lets only administrators change them', async () => {
+    const clinic = await seedClinic();
+    const other = await seedClinic();
+    const headersFor = async (clinicId: string, role: 'ADMIN' | 'LAB_TECH') => {
+      const { user, password } = await seedUser({ clinicId, role });
+      return authHeader((await loginAs(app, user.email, password)).token);
+    };
+    const admin = await headersFor(clinic.id, 'ADMIN');
+    const lab = await headersFor(clinic.id, 'LAB_TECH');
+    const otherAdmin = await headersFor(other.id, 'ADMIN');
+    const collection = `/lab/clinic/${clinic.id}/unit-defaults`;
+    const url = `${collection}/${encodeURIComponent('Total T3 (TT3)')}`;
+    const payload = { unit: 'ng/mL', low: 0.9, high: 1.9 };
+    expect((await app.inject({ method: 'PUT', url, headers: lab, payload })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'PUT', url, headers: otherAdmin, payload })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: collection, headers: otherAdmin })).statusCode).toBe(403);
+    for (const invalid of [{ ...payload, unit: 'pmol/L' }, { ...payload, high: 0.8 }, { ...payload, low: '0.9' }, {}]) {
+      expect((await app.inject({ method: 'PUT', url, headers: admin, payload: invalid })).statusCode).toBe(400);
+    }
+    const set = await app.inject({ method: 'PUT', url, headers: admin, payload });
+    expect(set.statusCode).toBe(200);
+    const read = await app.inject({ method: 'GET', url: collection, headers: lab });
+    expect(read.json().defaults).toEqual([{ parameter: 'Total T3 (TT3)', ...payload }]);
+    const own = await app.inject({ method: 'GET', url: `/lab/clinic/${other.id}/unit-defaults`, headers: otherAdmin });
+    expect(own.json().defaults).toEqual([]);
+    expect(await prisma.auditLog.count({ where: { clinicId: clinic.id, entity: 'LabUnitDefault' } })).toBe(1);
+    expect((await app.inject({ method: 'PUT', url, headers: admin, payload: { unit: null } })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: collection, headers: lab })).json().defaults).toEqual([]);
+  });
+
+  it('keeps a verified TFT result and both PDF paths unchanged after updating the facility default', async () => {
+    const clinic = await seedClinic();
+    const { user, password } = await seedUser({ clinicId: clinic.id, role: 'ADMIN' });
+    const headers = authHeader((await loginAs(app, user.email, password)).token);
+    const patient = await prisma.patient.create({ data: { name: 'Sample Patient', phone: '0700', clinicId: clinic.id } });
+    const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Thyroid function tests (TFTs)', results: '', orderedBy: user.name } });
+    const result = { name: 'Total T3 (TT3)', value: '2.23', unit: 'nmol/L', low: 1.4, high: 3 };
+    const save = await app.inject({ method: 'PATCH', url: `/lab/${test.id}`, headers, payload: { values: [result] } });
+    expect(save.statusCode).toBe(200);
+    expect((await app.inject({ method: 'POST', url: `/lab/${test.id}/verify`, headers })).statusCode).toBe(200);
+    const update = await app.inject({
+      method: 'PUT', url: `/lab/clinic/${clinic.id}/unit-defaults/${encodeURIComponent(result.name)}`, headers,
+      payload: { unit: 'ng/mL', low: 0.9, high: 1.9 },
+    });
+    expect(update.statusCode).toBe(200);
+    expect(await prisma.labTest.findUnique({ where: { id: test.id } })).toMatchObject({ values: [{ ...result, flag: null }] });
+    for (const url of [`/lab/${test.id}/results/pdf?only=1`, `/results/pdf?lab=${test.id}`]) {
+      const document = await app.inject({ method: 'GET', url, headers });
+      expect(document.statusCode).toBe(200);
+      const text = pdfText(document.rawPayload);
+      expect(text).toContain('Total T3 (TT3)');
+      expect(text).toContain('2.23');
+      expect(text).toContain('nmol/L');
+      expect(text).toContain('1.4 - 3');
+      expect(text).not.toMatch(/ng\/mL|0\.9 - 1\.9/);
+    }
   });
 });

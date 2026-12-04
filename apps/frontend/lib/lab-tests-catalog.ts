@@ -35,7 +35,8 @@ export const LAB_TESTS_CATALOG: LabTestEntry[] = [
   { name: 'Renal function tests (urea, creatinine, electrolytes)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'Each value with its unit', aka: 'rft kidney u&e' },
   { name: 'Liver function tests (LFTs)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'ALT, AST, ALP, bilirubin, albumin with units', aka: 'lft' },
   { name: 'Lipid profile', group: 'Blood', sample: 'Blood (serum)', resultHint: 'Cholesterol, HDL, LDL, triglycerides with units', aka: 'cholesterol' },
-  { name: 'Thyroid function tests (TFTs)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'TSH, free T4, free T3 with units', aka: 'tft tsh thyroid t4 t3' },
+  { name: 'Thyroid function tests (TFTs)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'TSH, free T4, free T3 and total T3 (TT3), as measured', aka: 'tft tsh thyroid t4 t3' },
+  { name: 'Total T3 (TT3)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'Total T3 in nmol/L or ng/mL as reported by the analyser', aka: 'thyroid triiodothyronine' },
   { name: 'Coagulation profile (PT/INR, APTT)', group: 'Blood', sample: 'Blood (citrate)', resultHint: 'PT (s), INR, APTT (s)', aka: 'clotting pt inr aptt warfarin' },
   { name: 'Serum uric acid', group: 'Blood', sample: 'Blood (serum)', resultHint: 'mmol/L', aka: 'urate gout' },
   { name: 'C-reactive protein (CRP)', group: 'Blood', sample: 'Blood (serum)', resultHint: 'mg/L', aka: 'crp inflammation' },
@@ -88,7 +89,19 @@ export const LAB_TESTS_CATALOG: LabTestEntry[] = [
 
 export const LAB_TEST_GROUPS = [...new Set(LAB_TESTS_CATALOG.map((t) => t.group))];
 
+const ORDER_ALIASES = new Map([
+  ['tft', 'thyroid function tests (tfts)'],
+  ['tfts', 'thyroid function tests (tfts)'],
+  ['tt3', 'total t3 (tt3)'],
+  ['total t3', 'total t3 (tt3)'],
+]);
+
+export function labOrderKey(name: string) {
+  const key = name.trim().toLowerCase();
+  return ORDER_ALIASES.get(key) ?? key;
+}
+
 export function findLabTest(name: string): LabTestEntry | undefined {
-  const wanted = name.trim().toLowerCase();
+  const wanted = labOrderKey(name);
   return LAB_TESTS_CATALOG.find((t) => t.name.toLowerCase() === wanted);
 }

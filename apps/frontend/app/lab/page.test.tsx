@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { LocalLabTest } from '@/lib/local-first';
 
-const state = vi.hoisted(() => ({ tests: [] as LocalLabTest[], changed: () => {}, canVerify: false }));
-vi.mock('@/lib/useAuth', () => ({ useAuth: () => ({ user: { name: 'Lab User', canVerifyLab: state.canVerify }, hasRole: (...roles: string[]) => roles.includes('LAB_TECH') }) }));
+const state = vi.hoisted(() => ({ tests: [] as LocalLabTest[], changed: () => {}, canVerify: false, role: 'LAB_TECH' }));
+vi.mock('@/lib/useAuth', () => ({ useAuth: () => ({ user: { name: 'Lab User', clinicId: 'test-clinic', canVerifyLab: state.canVerify }, hasRole: (...roles: string[]) => roles.includes(state.role) }) }));
 vi.mock('@/lib/local-first', () => ({
   listLocalLabTests: async () => state.tests,
   listLocalPatients: async () => [],
@@ -22,7 +22,7 @@ const cbc = (overrides: Partial<LocalLabTest> = {}): LocalLabTest => ({
   patient: { name: 'Test Patient', phone: '', sex: 'FEMALE', dateOfBirth: '1981-01-01' }, ...overrides,
 });
 
-beforeEach(() => { state.canVerify = false; localStorage.clear(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); });
+beforeEach(() => { state.canVerify = false; state.role = 'LAB_TECH'; localStorage.clear(); vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('CBC entry and correction screens', () => {
@@ -121,5 +121,68 @@ describe('CBC entry and correction screens', () => {
     expect(screen.getByRole('textbox', { name: 'RBC lowest normal' })).toBeEnabled();
     expect(screen.getByRole('textbox', { name: 'RBC highest normal' })).toBeEnabled();
     expect(screen.getByRole('textbox', { name: 'Why is it being amended?' })).toBeRequired();
+  });
+});
+
+describe('facility lab unit defaults', () => {
+  const tt3 = 'Total T3 (TT3)';
+  const tft = 'Thyroid function tests (TFTs)';
+  const response = (data: object) => ({ ok: true, json: async () => ({ success: true, ...data }) });
+
+  it('lets an administrator save the supplied interval, without relabelling an open result', async () => {
+    state.role = 'ADMIN';
+    state.tests = [cbc({ testName: tft })];
+    const fetcher = vi.fn(async (url: string, options: RequestInit) => {
+      if (options.method === 'PUT') return response({ preference: { ...JSON.parse(options.body as string), parameter: tt3 } });
+      if (url.endsWith('/unit-defaults')) return response({ defaults: [] });
+      return response({ tests: state.tests });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(<LabPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Enter result' }));
+    fireEvent.change(screen.getByLabelText(`${tt3} result`), { target: { value: '2.23' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Facility lab units' }));
+    fireEvent.change(await screen.findByLabelText('Default unit'), { target: { value: 'ng/mL' } });
+    fireEvent.click(screen.getByRole('button', { name: /Use supplied TT3 interval \(0\.90–1\.90 ng\/mL\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save facility default' }));
+    await screen.findByText(`Facility default saved for ${tt3}.`);
+    const request = fetcher.mock.calls.find(([, opts]) => opts.method === 'PUT');
+    expect(JSON.parse(request![1].body as string)).toEqual({ unit: 'ng/mL', low: 0.9, high: 1.9 });
+    expect(screen.getByLabelText(`${tt3} result`)).toHaveValue('2.23');
+    expect(screen.getByLabelText(`${tt3} unit`)).toHaveValue('nmol/L');
+    expect(screen.getByLabelText(`${tt3} unit`)).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter result' }));
+    expect(screen.getByLabelText(`${tt3} unit`)).toHaveValue('ng/mL');
+    expect(screen.getByLabelText(`${tt3} lowest normal`)).toHaveValue('0.9');
+    fireEvent.change(screen.getByLabelText(`${tt3} unit`), { target: { value: 'nmol/L' } });
+    expect(screen.getByLabelText(`${tt3} lowest normal`)).toHaveValue('');
+    expect(screen.getByLabelText(`${tt3} highest normal`)).toHaveValue('');
+  });
+
+  it('reopens a measured result with its original unit and bounds after a facility default changes', async () => {
+    state.tests = [cbc({
+      testName: tft, status: 'COMPLETED', results: 'TT3: 2.23 nmol/L',
+      values: [{ name: tt3, value: '2.23', unit: 'nmol/L', low: 1.4, high: 3 }],
+    })];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/unit-defaults')
+      ? response({ defaults: [{ parameter: tt3, unit: 'ng/mL', low: 0.9, high: 1.9 }] })
+      : response({ tests: state.tests })));
+    render(<LabPage />);
+    fireEvent.click(screen.getByRole('button', { name: /^Awaiting verification/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit result and references' }));
+    await waitFor(() => expect(screen.queryByText(/Facility defaults are not loaded/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText(`${tt3} unit`)).toHaveValue('nmol/L');
+    expect(screen.getByLabelText(`${tt3} lowest normal`)).toHaveValue('1.4');
+    expect(screen.getByLabelText(`${tt3} highest normal`)).toHaveValue('3');
+    expect(screen.queryByRole('button', { name: 'Facility lab units' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a pre-existing free-text TT3 result editable', async () => {
+    state.tests = [cbc({ testName: tt3, status: 'COMPLETED', results: 'TT3: 2.23 nmol/L' })];
+    render(<LabPage />);
+    fireEvent.click(screen.getByRole('button', { name: /^Awaiting verification/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit result and references' }));
+    expect(screen.getByRole('textbox', { name: /^Result$/ })).toHaveValue('TT3: 2.23 nmol/L');
   });
 });

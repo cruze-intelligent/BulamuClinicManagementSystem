@@ -729,11 +729,15 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
     header();
     for (const t of short) {
       const v = t.values?.length === 1 ? t.values[0] : null;
+      // A single measured parameter can still belong to a panel. Keep its identity on the report.
+      const testLabel = v && v.name.trim().toLowerCase() !== t.testName.trim().toLowerCase()
+        ? `${t.testName}\n${v.name}`
+        : t.testName;
       // A text result runs across the result, flag, reference and units columns.
       const resultWidth = v ? cols[1].w - 4 : 290;
       const resultText = v ? v.value : t.results.trim();
       doc.font('Helvetica').fontSize(9);
-      const h = Math.max(doc.heightOfString(t.testName, { width: cols[0].w - 4 }), doc.heightOfString(resultText, { width: resultWidth })) + 4;
+      const h = Math.max(doc.heightOfString(testLabel, { width: cols[0].w - 4 }), doc.heightOfString(resultText, { width: resultWidth })) + 4;
       if (doc.y + h > pageEnd()) {
         continuePage();
         header();
@@ -741,7 +745,7 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
       const y = doc.y;
       const flagged = !!v?.flag && !isResearchParameter(v.name);
       const st = statusOf(!!t.verifiedAt);
-      doc.font('Helvetica').fontSize(9).fillColor(INK).text(t.testName, cols[0].x, y, { width: cols[0].w - 4 });
+      doc.font('Helvetica').fontSize(9).fillColor(INK).text(testLabel, cols[0].x, y, { width: cols[0].w - 4 });
       doc.font(flagged ? 'Helvetica-Bold' : 'Helvetica').fillColor(flagged ? '#b91c1c' : INK).text(resultText, cols[1].x, y, { width: resultWidth });
       if (v) {
         doc.font(flagged ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(flagged ? '#b91c1c' : MUTED).text(isResearchParameter(v.name) ? '' : flagWord(v.flag) || (v.low != null || v.high != null || v.normal ? 'Normal' : ''), cols[2].x, y, { width: cols[2].w - 4, lineBreak: false });

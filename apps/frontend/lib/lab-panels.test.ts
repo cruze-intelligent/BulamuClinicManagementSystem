@@ -1,8 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { LAB_PANELS, blankValues, fillEmptyReferences, flagFor, labPanelFor, referenceText } from './lab-panels';
-import { LAB_TESTS_CATALOG } from './lab-tests-catalog';
+import { LAB_PANELS, LAB_UNIT_OPTIONS, TT3_NAME, blankValues, fillEmptyReferences, flagFor, labPanelFor, referenceText } from './lab-panels';
+import { LAB_TESTS_CATALOG, findLabTest } from './lab-tests-catalog';
 
 describe('lab results entered value by value', () => {
+  it('keeps the configured TT3 unit distinct from Free T3 and only uses the adult interval for known adults', () => {
+    const tft = labPanelFor('Thyroid function tests (TFTs)')!;
+    const preferences = [{ parameter: TT3_NAME, unit: 'ng/mL', low: 0.90, high: 1.90 }];
+    const tt3 = (age: number | null) => blankValues(tft, 'FEMALE', age, preferences).find((row) => row.name === TT3_NAME);
+    expect(tt3(43)).toMatchObject({ unit: 'ng/mL', low: 0.90, high: 1.90 });
+    expect(tt3(17)).toMatchObject({ unit: 'ng/mL', low: null, high: null });
+    expect(tt3(null)).toMatchObject({ unit: 'ng/mL', low: null, high: null });
+    expect(blankValues(tft, 'FEMALE', 43, preferences).find((row) => row.name === 'Free T3')).toMatchObject({ unit: 'pmol/L', low: 3.1, high: 6.8 });
+    expect(blankValues(labPanelFor(TT3_NAME)!, 'FEMALE', 43, preferences)[0]).toEqual(tt3(43));
+    expect(blankValues(labPanelFor(TT3_NAME)!, 'FEMALE', 43)[0]).toMatchObject({ unit: 'nmol/L', low: null, high: null });
+    expect(labPanelFor('TFTs')).toBe(tft);
+    expect(labPanelFor('TT3')?.parameters.map((row) => row.name)).toEqual([TT3_NAME]);
+    expect(findLabTest('TT3')?.name).toBe(TT3_NAME);
+  });
+
+  it('offers only alternate units for known parameters with the template unit listed first', () => {
+    const parameters = LAB_PANELS.flatMap((panel) => panel.parameters);
+    for (const [name, options] of LAB_UNIT_OPTIONS) {
+      const matches = parameters.filter((row) => row.name === name);
+      expect(matches.length, name).toBeGreaterThan(0);
+      expect(matches.every((row) => row.unit === options[0]), name).toBe(true);
+    }
+  });
+
+  it('never fills a missing range from a template in another unit', () => {
+    const value = { name: TT3_NAME, unit: 'ng/mL', value: '1.45' };
+    expect(fillEmptyReferences([value], [{ name: TT3_NAME, unit: 'nmol/L', value: '', low: 1.4, high: 3 }])).toEqual([value]);
+  });
+
   it('does not fill adult CBC intervals for a child or sex-specific intervals for an unknown sex', () => {
     const cbc = labPanelFor('Complete blood count (CBC)')!;
     const values = [{ name: 'RBC', value: '4.2', low: null, high: null }, { name: '*GLR', value: '0.5', low: null, high: null }];

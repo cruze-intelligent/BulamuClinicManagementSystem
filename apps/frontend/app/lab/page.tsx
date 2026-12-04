@@ -25,8 +25,9 @@ import { calculateAgeYears } from '@/lib/age';
 import { LAB_TESTS_CATALOG, LAB_TEST_GROUPS, findLabTest } from '@/lib/lab-tests-catalog';
 import { formatDayTime } from '@/lib/time';
 import { openPdfWithAuth } from '@/lib/download';
-import { blankValues, fillEmptyReferences, hasReference, isResearchParameter, labPanelFor, type LabValue } from '@/lib/lab-panels';
+import { blankValues, fillEmptyReferences, hasReference, isResearchParameter, labPanelFor, LAB_UNIT_OPTIONS, type LabUnitDefault, type LabValue } from '@/lib/lab-panels';
 import { LabValuesForm, LabValuesTable } from '@/components/lab-values';
+import { LabUnitSettings } from '@/components/lab-unit-settings';
 import { DraftNote } from '@/components/draft-note';
 import { useDraft } from '@/lib/drafts';
 
@@ -48,9 +49,10 @@ const inTab = (test: LocalLabTest, tab: Tab) =>
 
 const when = (iso?: string | null) => (iso ? formatDayTime(iso) : '');
 
-async function call(path: string, method: string, body?: unknown) {
+async function call(path: string, method: string, body?: unknown, signal?: AbortSignal) {
   const res = await fetch(`${API}${path}`, {
     method,
+    signal,
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${localStorage.getItem('token')}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -68,6 +70,10 @@ export default function LabTestsPage() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('todo');
   const [notice, setNotice] = useState('');
+  const [showUnitSettings, setShowUnitSettings] = useState(false);
+  const [units, setUnits] = useState<{ clinicId: string; defaults: LabUnitDefault[] | null; unavailable: boolean }>();
+  const unitDefaults = units?.clinicId === user?.clinicId ? units?.defaults : null;
+  const unitPath = user?.clinicId ? `/lab/clinic/${encodeURIComponent(user.clinicId)}/unit-defaults` : '';
 
   // Entering results: the lab technician, nurses and clinicians. Verifying
   // (releasing to the patient): clinicians and the administrator.
@@ -107,6 +113,39 @@ export default function LabTestsPage() {
     window.addEventListener('online', online);
     return () => { unsubscribe(); window.removeEventListener('online', online); };
   }, []);
+
+  useEffect(() => {
+    if (!unitPath || !canEnter || !user?.clinicId) return;
+    const clinicId = user.clinicId;
+    let cancelRequest: (() => void) | undefined;
+    const refresh = async () => {
+      cancelRequest?.();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const cancel = () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+      cancelRequest = cancel;
+      try {
+        const { defaults } = await call(unitPath, 'GET', undefined, controller.signal);
+        if (!Array.isArray(defaults)) throw new Error('Facility defaults could not be read');
+        if (!controller.signal.aborted) setUnits({ clinicId, defaults, unavailable: false });
+      } catch {
+        if (cancelRequest === cancel) setUnits((current) => ({ clinicId, defaults: current?.clinicId === clinicId ? current.defaults : null, unavailable: true }));
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    void refresh();
+    window.addEventListener('online', refresh);
+    return () => {
+      const pending = cancelRequest;
+      cancelRequest = undefined;
+      pending?.();
+      window.removeEventListener('online', refresh);
+    };
+  }, [unitPath, canEnter, user?.clinicId]);
 
   const orderTest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,8 +190,26 @@ export default function LabTestsPage() {
               The lab's worklist: tests requested during consultations arrive here. Record each result; a clinician verifies it before the patient is told.
             </p>
           </div>
-          {canOrder && <Button variant="outline" onClick={() => { setShowForm(!showForm); setFormData((f) => ({ ...f, requestedBy: f.requestedBy || user?.name || '' })); }}>{showForm ? 'Cancel' : '+ Request a test outside a visit'}</Button>}
+          <div className="flex flex-wrap gap-2">
+            {hasRole('ADMIN') && unitPath && <Button variant="outline" aria-expanded={showUnitSettings} onClick={() => setShowUnitSettings(!showUnitSettings)}>Facility lab units</Button>}
+            {canOrder && <Button variant="outline" onClick={() => { setShowForm(!showForm); setFormData((f) => ({ ...f, requestedBy: f.requestedBy || user?.name || '' })); }}>{showForm ? 'Cancel' : '+ Request a test outside a visit'}</Button>}
+          </div>
         </div>
+
+        {showUnitSettings && hasRole('ADMIN') && (unitDefaults && !units?.unavailable ? (
+          <LabUnitSettings key={unitPath} defaults={unitDefaults} onSave={async (parameter, value) => {
+            const { preference } = await call(`${unitPath}/${encodeURIComponent(parameter)}`, 'PUT', value ?? { unit: null });
+            setUnits((current) => {
+              if (!current || current.clinicId !== user?.clinicId) return current;
+              const defaults = (current.defaults ?? []).filter((item) => item.parameter !== parameter);
+              if (preference) defaults.push(preference);
+              return { ...current, defaults };
+            });
+            setNotice(`Facility default saved for ${parameter}.`);
+          }} />
+        ) : (
+          <p role="status" className="my-4 text-sm text-slate-600 dark:text-slate-400">{units?.unavailable ? 'Facility defaults could not be loaded. Reconnect or reload the page to manage units.' : 'Loading facility lab units…'}</p>
+        ))}
 
         {notice && (
           <p role="status" className="my-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</p>
@@ -205,7 +262,7 @@ export default function LabTestsPage() {
         ) : (
           <div className="space-y-3">
             {shown.map((test) => (
-              <LabTestCard key={test.id} test={test} canEnter={canEnter} canVerify={canVerify} onChanged={replaced} />
+              <LabTestCard key={test.id} test={test} canEnter={canEnter} canVerify={canVerify} onChanged={replaced} unitDefaults={unitDefaults} />
             ))}
           </div>
         )}
@@ -215,12 +272,13 @@ export default function LabTestsPage() {
 }
 
 function LabTestCard({
-  test, canEnter, canVerify, onChanged,
+  test, canEnter, canVerify, onChanged, unitDefaults,
 }: {
   test: LocalLabTest;
   canEnter: boolean;
   canVerify: boolean;
   onChanged: (test: LocalLabTest, message: string) => void;
+  unitDefaults?: LabUnitDefault[] | null;
 }) {
   const [mode, setMode] = useState<'view' | 'enter' | 'amend'>('view');
   const [results, setResults] = useState(test.results || '');
@@ -235,15 +293,24 @@ function LabTestCard({
   const panel = labPanelFor(test.testName);
   const patientAgeYears = test.patient?.dateOfBirth ? calculateAgeYears(test.patient.dateOfBirth, new Date(test.createdAt)) : null;
   const pediatricCbc = panel?.test === 'Complete blood count (CBC)' && patientAgeYears !== null && patientAgeYears < 18;
-  const startValues = (): LabValue[] => (test.values?.length && panel
-    ? blankValues(panel, test.patient?.sex, patientAgeYears).map((row) => ({ ...row, ...(test.values!.find((v) => v.name === row.name) ?? {}) }))
-    : panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : []);
+  const defaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears, unitDefaults ?? []) : [];
+  const baseDefaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : [];
+  const rangesByUnit = [...defaults, ...baseDefaults.filter((row) => !defaults.some((preferred) => preferred.name === row.name && preferred.unit === row.unit))];
+  const startValues = (): LabValue[] => {
+    const saved = test.values ?? [];
+    const rows = defaults.map((row) => {
+      const existing = saved.find((value) => value.name === row.name);
+      if (!existing) return row;
+      return LAB_UNIT_OPTIONS.has(row.name) ? existing : { ...row, ...existing };
+    });
+    return [...rows, ...saved.filter((value) => !rows.some((row) => row.name === value.name))];
+  };
   const [values, setValues] = useState<LabValue[]>(startValues);
   const [comment, setComment] = useState(test.comment ?? '');
   const [referenceRevision, setReferenceRevision] = useState(0);
-  const byValue = !!panel;
-  const defaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : [];
-  const canFillReferences = values.some((value) => !isResearchParameter(value.name) && !hasReference(value) && defaults.some((row) => row.name === value.name && hasReference(row)));
+  // Older results written as text must still open as text, even if there is now a template.
+  const byValue = !!test.values?.length || (!!panel && !test.results);
+  const canFillReferences = fillEmptyReferences(values, rangesByUnit).some((value, index) => value !== values[index]);
   const missingSavedReferences = (test.values ?? []).filter((value) => !isResearchParameter(value.name) && !hasReference(value)).map((value) => value.name);
   // Device-cached cards can receive fresher patient details/results after mounting.
   // Take the current snapshot when editing starts; never overwrite an open draft.
@@ -409,11 +476,12 @@ function LabTestCard({
                   {' '}Decimal points are accepted.
                 </p>
               )}
+              {!unitDefaults && values.some((value) => LAB_UNIT_OPTIONS.has(value.name)) && <p className="text-xs text-amber-800 dark:text-amber-300">Facility defaults are not loaded. Check the selected units and ranges against your analyser before saving.</p>}
               {canFillReferences && <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <Button type="button" size="sm" variant="outline" onClick={() => { setValues((current) => fillEmptyReferences(current, defaults)); setReferenceRevision((revision) => revision + 1); }}>Fill empty references from template</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => { setValues((current) => fillEmptyReferences(current, rangesByUnit)); setReferenceRevision((revision) => revision + 1); }}>Fill empty references from template</Button>
                 <p className="text-xs text-slate-600 dark:text-slate-400">Review template ranges for age, sex and analyser before saving. Existing ranges are kept.</p>
               </div>}
-              <LabValuesForm key={referenceRevision} idPrefix={`value-${test.id}`} values={values} onChange={setValues} />
+              <LabValuesForm key={referenceRevision} idPrefix={`value-${test.id}`} values={values} onChange={setValues} defaults={rangesByUnit} />
               <Label htmlFor={`comment-${test.id}`}>Comment <span className="font-normal text-slate-500">(optional)</span></Label>
               <Textarea id={`comment-${test.id}`} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="e.g. Microcytic picture - suggest iron studies" maxLength={1000} />
             </>

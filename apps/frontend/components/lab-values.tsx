@@ -2,8 +2,9 @@
 
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { FLAG_WORDS, flagFor, hasReference, isCellLine, isResearchParameter, referenceText, type LabValue } from '@/lib/lab-panels';
+import { FLAG_WORDS, LAB_UNIT_OPTIONS, flagFor, hasReference, isCellLine, isResearchParameter, referenceText, type LabValue } from '@/lib/lab-panels';
 
 const FLAG_STYLE = 'font-semibold text-red-700 dark:text-red-400';
 const DECIMAL_PATTERN = '-?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)';
@@ -13,7 +14,12 @@ const DECIMAL_PATTERN = '-?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)';
  * range (filled in from the template, and changeable for this lab's own ranges
  * or a child), flagged High, Low or Abnormal as the value is typed.
  */
-export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string; values: LabValue[]; onChange: (values: LabValue[]) => void }) {
+export function LabValuesForm({ idPrefix, values, onChange, defaults = [] }: {
+  idPrefix: string;
+  values: LabValue[];
+  onChange: (values: LabValue[]) => void;
+  defaults?: LabValue[];
+}) {
   const [rangeDrafts, setRangeDrafts] = useState<Record<string, string>>({});
   const set = (i: number, patch: Partial<LabValue>) => onChange(values.map((v, n) => (n === i ? { ...v, ...patch } : v)));
   const rangeKey = (name: string, bound: 'low' | 'high') => `${name}:${bound}`;
@@ -41,6 +47,7 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
   return (
     <div className="space-y-1.5" role="group" aria-label="Result values">
       <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200">Type directly into the result and reference boxes, including empty boxes. Low and High accept decimal points. Reference limits are saved with each measured result.</p>
+      {values.some((v) => LAB_UNIT_OPTIONS.has(v.name)) && <p className="text-xs text-slate-600 dark:text-slate-400">Choose the analyser unit before entering a result. To change it, clear the result first, then re-enter the measurement and check its reference limits. Numbers are not converted.</p>}
       <div className="hidden grid-cols-12 gap-2 px-1 text-xs font-medium text-slate-500 sm:grid dark:text-slate-400">
         <span className="col-span-4">Parameter</span><span className="col-span-3">Result</span><span className="col-span-1">Flag</span><span className="col-span-4">Reference range (editable)</span>
       </div>
@@ -48,6 +55,8 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
         const research = isResearchParameter(v.name);
         const flag = research ? null : flagFor(v.value, v.low, v.high, v.normal);
         const id = `${idPrefix}-${i}`;
+        const unitOptions = LAB_UNIT_OPTIONS.get(v.name);
+        const savedUnit = v.unit ?? '';
         const isMicroscopy = v.name.toLowerCase() === 'microscopy';
         const hasTextReference = v.normal !== null && v.normal !== undefined && v.low == null && v.high == null;
         const rangeInput = (bound: 'low' | 'high') => {
@@ -75,9 +84,33 @@ export function LabValuesForm({ idPrefix, values, onChange }: { idPrefix: string
         };
         return (
           <div key={v.name} className={`grid grid-cols-12 gap-2 rounded-md bg-slate-50 px-2 py-1.5 dark:bg-slate-800/50 ${isMicroscopy ? 'items-start' : 'items-center'}`}>
-            <label htmlFor={id} className={`col-span-12 text-sm text-slate-800 sm:col-span-4 dark:text-slate-200 ${isCellLine(v.name) ? 'font-bold' : 'font-medium'}`}>
-              {v.name}{v.unit && <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{v.unit}</span>}
-            </label>
+            <div className="col-span-12 min-w-0 sm:col-span-4">
+              <label htmlFor={id} className={`text-sm text-slate-800 dark:text-slate-200 ${isCellLine(v.name) ? 'font-bold' : 'font-medium'}`}>
+                {v.name}{!unitOptions && v.unit && <span className="ml-1 text-xs font-normal text-slate-500 dark:text-slate-400">{v.unit}</span>}
+              </label>
+              {unitOptions && (
+                <Select
+                  aria-label={`${v.name} unit`}
+                  className="mt-1 block w-auto max-w-full"
+                  value={savedUnit}
+                  disabled={!!v.value.trim()}
+                  onChange={(event) => {
+                    const unit = event.target.value;
+                    const template = defaults.find((row) => row.name === v.name && row.unit === unit);
+                    setRangeDrafts((current) => {
+                      const next = { ...current };
+                      delete next[rangeKey(v.name, 'low')];
+                      delete next[rangeKey(v.name, 'high')];
+                      return next;
+                    });
+                    set(i, { unit, low: template?.low ?? null, high: template?.high ?? null, normal: null, flag: null });
+                  }}
+                >
+                  {!unitOptions.includes(savedUnit) && <option value={savedUnit}>{savedUnit || 'Unit not recorded'}</option>}
+                  {unitOptions.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+                </Select>
+              )}
+            </div>
             {isMicroscopy ? (
               <Textarea id={id} className="col-span-12 min-h-24 text-sm sm:col-span-3" rows={4} maxLength={1000} value={v.value} onChange={(e) => set(i, { value: e.target.value })} placeholder="RBCs, pus cells, epithelial cells, casts, crystals, organisms…" />
             ) : (

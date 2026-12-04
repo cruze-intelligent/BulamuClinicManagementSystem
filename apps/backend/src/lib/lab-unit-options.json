@@ -1,0 +1,20 @@
+{
+  "Total T3 (TT3)": ["nmol/L", "ng/mL"],
+  "Free T3": ["pmol/L", "pg/mL"],
+  "Free T4": ["pmol/L", "ng/dL"],
+  "TSH": ["mIU/L", "µIU/mL"],
+  "Random blood glucose": ["mmol/L", "mg/dL"],
+  "Fasting blood glucose": ["mmol/L", "mg/dL"],
+  "HbA1c": ["%", "mmol/mol"],
+  "Creatinine": ["umol/L", "mg/dL"],
+  "Total bilirubin": ["umol/L", "mg/dL"],
+  "Direct bilirubin": ["umol/L", "mg/dL"],
+  "Total protein": ["g/L", "g/dL"],
+  "Albumin": ["g/L", "g/dL"],
+  "Total cholesterol": ["mmol/L", "mg/dL"],
+  "HDL cholesterol": ["mmol/L", "mg/dL"],
+  "LDL cholesterol": ["mmol/L", "mg/dL"],
+  "Triglycerides": ["mmol/L", "mg/dL"],
+  "Uric acid": ["mmol/L", "mg/dL"],
+  "Calcium (adjusted)": ["mmol/L", "mg/dL"]
+}

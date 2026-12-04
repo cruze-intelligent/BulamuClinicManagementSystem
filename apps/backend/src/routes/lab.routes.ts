@@ -11,8 +11,60 @@ import { buildChosenResultsPdf, buildLabResultsPdf } from '../lib/consultation-r
 import { documentProducer } from '../lib/document-signer';
 import { parseLabValues, summariseValues } from '../lib/lab-values';
 import { Prisma } from '@prisma/client';
+import labUnitOptions from '../lib/lab-unit-options.json';
 
 export async function labRoutes(fastify: FastifyInstance) {
+
+  fastify.get('/lab/clinic/:clinicId/unit-defaults', { preHandler: [requireRole(...RESULT_ROLES)] }, async (request, reply) => {
+    const clinicId = resolveClinicScope(request, reply, (request.params as { clinicId: string }).clinicId);
+    if (!clinicId) return;
+    try {
+      const defaults = await prisma.labUnitDefault.findMany({
+        where: { clinicId },
+        select: { parameter: true, unit: true, low: true, high: true },
+      });
+      return { success: true, defaults };
+    } catch (error) {
+      return sendRouteError(reply, error);
+    }
+  });
+
+  fastify.put('/lab/clinic/:clinicId/unit-defaults/:parameter', { preHandler: [requireRole('ADMIN')] }, async (request, reply) => {
+    const { clinicId: requestedClinicId, parameter } = request.params as { clinicId: string; parameter: string };
+    const clinicId = resolveClinicScope(request, reply, requestedClinicId);
+    if (!clinicId) return;
+    const allowed = Object.hasOwn(labUnitOptions, parameter) ? labUnitOptions[parameter as keyof typeof labUnitOptions] : [];
+    const { unit, low = null, high = null } = (request.body ?? {}) as { unit?: unknown; low?: unknown; high?: unknown };
+    if (!allowed.length || (unit !== null && (typeof unit !== 'string' || !allowed.includes(unit)))) {
+      return reply.status(400).send({ error: 'Choose a supported unit for this parameter' });
+    }
+    if (!validReferenceLimit(low) || !validReferenceLimit(high) || (low !== null && high !== null && low > high)) {
+      return reply.status(400).send({ error: 'Enter valid reference limits, with Low no greater than High' });
+    }
+
+    try {
+      const actor = getAuthUser(request);
+      const preference = unit === null ? null : { parameter, unit, low, high };
+      await prisma.$transaction(async (tx) => {
+        if (preference) {
+          await tx.labUnitDefault.upsert({
+            where: { clinicId_parameter: { clinicId, parameter } },
+            create: { clinicId, ...preference },
+            update: { unit: preference.unit, low, high },
+          });
+        } else {
+          await tx.labUnitDefault.deleteMany({ where: { clinicId, parameter } });
+        }
+        await recordAudit({
+          entity: 'LabUnitDefault', recordId: parameter, clinicId, action: 'UPDATE',
+          actorUserId: actor.userId, actorRole: actor.role, metadata: { parameter, preference },
+        }, tx);
+      });
+      return { success: true, preference };
+    } catch (error) {
+      return sendRouteError(reply, error);
+    }
+  });
 
   // Get lab tests for patient
   fastify.get('/lab/patient/:patientId', { preHandler: [authenticate] }, async (request, reply) => {
@@ -262,6 +314,8 @@ export async function labRoutes(fastify: FastifyInstance) {
 // no technician, and the clinicians. Verifying
 // (releasing a result to the patient): clinicians and the administrator.
 const RESULT_ROLES = ['LAB_TECH', 'NURSE', 'DOCTOR', 'ADMIN'] as const;
+const validReferenceLimit = (value: unknown): value is number | null =>
+  value === null || (typeof value === 'number' && Number.isFinite(value));
 const VERIFY_ROLES = ['DOCTOR', 'ADMIN'] as const;
 /** Clinicians and the administrator verify; so does anyone the administrator has given the right (a lab supervisor). */
 const mayVerify = (user: AuthUser) => worksAs(user, ...VERIFY_ROLES) || !!user.canVerifyLab;

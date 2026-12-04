@@ -176,6 +176,7 @@ model Clinic {
   wards                  Ward[]
   admissions             Admission[]
   servicePrices          ServicePrice[]
+  labUnitDefaults        LabUnitDefault[]
   historyShares          HistoryShare[]
   isActive  Boolean  @default(true)
   registrationStatus RegistrationStatus @default(PENDING)
@@ -207,6 +208,18 @@ model Clinic {
   updatedAt DateTime @updatedAt
 
   @@index([phoneKey])
+}
+
+// Defaults for entering new measurements, never joined into saved reports.
+model LabUnitDefault {
+  clinicId  String
+  clinic    Clinic  @relation(fields: [clinicId], references: [id], onDelete: Cascade)
+  parameter String
+  unit      String
+  low       Float?
+  high      Float?
+
+  @@id([clinicId, parameter])
 }
 
 // A change a facility's administrator made to the facility's own details

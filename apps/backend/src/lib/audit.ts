@@ -1,5 +1,5 @@
 import { prisma } from './prisma';
-import { AuditAction } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
 
 /**
  * Writes an audit trail entry for the sensitive record categories the
@@ -14,8 +14,8 @@ export async function recordAudit(input: {
   actorUserId: string;
   actorRole: string;
   metadata?: Record<string, unknown>;
-}) {
-  await prisma.auditLog.create({
+}, db: Pick<Prisma.TransactionClient, 'auditLog'> = prisma) {
+  await db.auditLog.create({
     data: {
       entity: input.entity,
       recordId: input.recordId,

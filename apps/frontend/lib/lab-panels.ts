@@ -10,6 +10,14 @@
 // and printed is the range the lab entered. Tests not listed here keep a single
 // free-text result.
 
+import unitOptions from '../../backend/src/lib/lab-unit-options.json';
+import { labOrderKey } from './lab-tests-catalog';
+
+export const LAB_UNIT_OPTIONS: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(unitOptions));
+export type LabUnitDefault = { parameter: string; unit: string; low: number | null; high: number | null };
+export const TT3_NAME = 'Total T3 (TT3)';
+const TOTAL_T3: LabParameter = { name: TT3_NAME, unit: 'nmol/L' };
+
 export type LabRange = { low?: number; high?: number };
 export type LabParameter = {
   name: string;
@@ -24,7 +32,7 @@ export type LabParameter = {
 export type LabPanel = { test: string; parameters: LabParameter[] };
 
 /** One parameter's result as entered (and saved): its value, unit and the reference range used. */
-export type LabValue = { name: string; value: string; unit?: string; low?: number | null; high?: number | null; normal?: string | null; flag?: LabFlag };
+export type LabValue = { name: string; value: string; unit?: string | null; low?: number | null; high?: number | null; normal?: string | null; flag?: LabFlag };
 export type LabFlag = 'H' | 'L' | 'A' | null;
 
 const r = (low?: number, high?: number): LabRange => ({ low, high });
@@ -111,8 +119,10 @@ export const LAB_PANELS: LabPanel[] = [
       { name: 'TSH', unit: 'mIU/L', range: r(0.4, 4.0) },
       { name: 'Free T4', unit: 'pmol/L', range: r(12, 22) },
       { name: 'Free T3', unit: 'pmol/L', range: r(3.1, 6.8) },
+      TOTAL_T3,
     ],
   },
+  { test: TT3_NAME, parameters: [TOTAL_T3] },
   {
     test: 'Coagulation profile (PT/INR, APTT)',
     parameters: [
@@ -181,7 +191,7 @@ export const isCellLine = (name: string) => /^(WBC|RBC|PLT)$/i.test(name.trim())
 export const isResearchParameter = (name: string) => name.trim().startsWith('*');
 
 export function labPanelFor(testName: string): LabPanel | undefined {
-  const wanted = testName.trim().toLowerCase();
+  const wanted = labOrderKey(testName);
   return LAB_PANELS.find((p) => p.test.toLowerCase() === wanted);
 }
 
@@ -198,12 +208,18 @@ export function rangeFor(parameter: LabParameter, sex?: string | null): LabRange
 }
 
 /** The empty result rows for a test, with this patient's reference ranges filled in. */
-export function blankValues(panel: LabPanel, sex?: string | null, ageYears?: number | null): LabValue[] {
+export function blankValues(panel: LabPanel, sex?: string | null, ageYears?: number | null, preferences: readonly LabUnitDefault[] = []): LabValue[] {
   // The CBC template contains common adult ranges only. Do not show or flag a
   // child against adult intervals; the lab enters its analyser's age-specific
   // range on the result, which is then saved and printed with that result.
   const pediatricCbc = panel.test === 'Complete blood count (CBC)' && ageYears !== null && ageYears !== undefined && ageYears < 18;
   return panel.parameters.map((p) => {
+    const preference = preferences.find((item) => item.parameter === p.name && LAB_UNIT_OPTIONS.get(p.name)?.includes(item.unit));
+    if (preference) {
+      // Facility limits describe the lab's adult assay, not a paediatric or unknown-age interval.
+      const adult = ageYears != null && ageYears >= 18;
+      return { name: p.name, value: '', unit: preference.unit, low: adult ? preference.low : null, high: adult ? preference.high : null, normal: null };
+    }
     const range = pediatricCbc ? undefined : rangeFor(p, sex);
     return { name: p.name, value: '', unit: p.unit, low: range?.low ?? null, high: range?.high ?? null, normal: p.normal ?? null };
   });
@@ -236,7 +252,7 @@ export const hasReference = (v: Pick<LabValue, 'low' | 'high' | 'normal'>) => v.
 export function fillEmptyReferences(values: LabValue[], defaults: LabValue[]): LabValue[] {
   return values.map((value) => {
     if (isResearchParameter(value.name) || hasReference(value)) return value;
-    const template = defaults.find((row) => row.name === value.name);
+    const template = defaults.find((row) => row.name === value.name && (row.unit ?? null) === (value.unit ?? null));
     return template && hasReference(template)
       ? { ...value, low: template.low, high: template.high, normal: template.normal, flag: null }
       : value;
