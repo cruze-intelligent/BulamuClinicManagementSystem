@@ -729,8 +729,10 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
     header();
     for (const t of short) {
       const v = t.values?.length === 1 ? t.values[0] : null;
-      // A single measured parameter can still belong to a panel. Keep its identity on the report.
-      const testLabel = v && v.name.trim().toLowerCase() !== t.testName.trim().toLowerCase()
+      // A partial thyroid panel must say what was measured (for example, Total vs Free T3).
+      // Keep other short results compact so existing combined reports retain their layout.
+      const isThyroidPanel = /^(?:TFTs?|thyroid function tests(?: \(TFTs\))?)$/i.test(t.testName.trim());
+      const testLabel = v && isThyroidPanel
         ? `${t.testName}\n${v.name}`
         : t.testName;
       // A text result runs across the result, flag, reference and units columns.
