@@ -6,11 +6,17 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
-import { LAB_UNIT_OPTIONS, TT3_NAME, type LabUnitDefault } from '@/lib/lab-panels';
+import { LAB_UNIT_OPTIONS, TT3_NAME, TT4_NAME, type LabUnitDefault } from '@/lib/lab-panels';
 
-const TT3_ANALYSER_RANGES = new Map([
-  ['nmol/L', { low: '1.40', high: '3.00' }],
-  ['ng/mL', { low: '0.90', high: '1.90' }],
+const THYROID_ANALYSER_RANGES = new Map([
+  [TT3_NAME, { code: 'TT3', ranges: new Map([
+    ['nmol/L', { low: '1.40', high: '3.00' }],
+    ['ng/mL', { low: '0.90', high: '1.90' }],
+  ]) }],
+  [TT4_NAME, { code: 'TT4', ranges: new Map([
+    ['nmol/L', { low: '70.00', high: '185.0' }],
+    ['ug/dL', { low: '5.40', high: '14.40' }],
+  ]) }],
 ]);
 
 export function LabUnitSettings({ defaults, onSave }: {
@@ -52,7 +58,8 @@ function UnitDefaultForm({ parameter, saved, saving, setSaving, onSave }: {
   const [unit, setUnit] = useState(saved?.unit ?? '');
   const [range, setRange] = useState({ low: String(saved?.low ?? ''), high: String(saved?.high ?? '') });
   const [error, setError] = useState('');
-  const analyser = parameter === TT3_NAME ? TT3_ANALYSER_RANGES.get(unit) : undefined;
+  const analyser = THYROID_ANALYSER_RANGES.get(parameter);
+  const preset = analyser?.ranges.get(unit);
 
   return (
     <form className="space-y-3" onSubmit={async (event) => {
@@ -95,7 +102,7 @@ function UnitDefaultForm({ parameter, saved, saving, setSaving, onSave }: {
                 <Input id="lab-default-high" type="number" step="any" inputMode="decimal" value={range.high} onChange={(event) => setRange({ ...range, high: event.target.value })} />
               </div>
             </div>
-            {analyser && <Button type="button" variant="outline" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal" onClick={() => setRange(analyser)}>Use supplied TT3 interval ({analyser.low}–{analyser.high} {unit})</Button>}
+            {analyser && preset && <Button type="button" variant="outline" size="sm" className="h-auto min-h-9 max-w-full whitespace-normal" onClick={() => setRange(preset)}>Use supplied {analyser.code} interval ({preset.low}–{preset.high} {unit})</Button>}
           </div>
         )}
         <Button type="submit" size="sm">{saving ? 'Saving…' : 'Save facility default'}</Button>

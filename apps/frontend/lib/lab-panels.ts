@@ -15,8 +15,11 @@ import { labOrderKey } from './lab-tests-catalog';
 
 export const LAB_UNIT_OPTIONS: ReadonlyMap<string, readonly string[]> = new Map(Object.entries(unitOptions));
 export type LabUnitDefault = { parameter: string; unit: string; low: number | null; high: number | null };
+export const TFT_NAME = 'Thyroid function tests (TFTs)';
 export const TT3_NAME = 'Total T3 (TT3)';
+export const TT4_NAME = 'Total T4 (TT4)';
 const TOTAL_T3: LabParameter = { name: TT3_NAME, unit: 'nmol/L' };
+const TOTAL_T4: LabParameter = { name: TT4_NAME, unit: 'nmol/L' };
 
 export type LabRange = { low?: number; high?: number };
 export type LabParameter = {
@@ -114,15 +117,17 @@ export const LAB_PANELS: LabPanel[] = [
     ],
   },
   {
-    test: 'Thyroid function tests (TFTs)',
+    test: TFT_NAME,
     parameters: [
       { name: 'TSH', unit: 'mIU/L', range: r(0.4, 4.0) },
+      TOTAL_T3,
+      TOTAL_T4,
       { name: 'Free T4', unit: 'pmol/L', range: r(12, 22) },
       { name: 'Free T3', unit: 'pmol/L', range: r(3.1, 6.8) },
-      TOTAL_T3,
     ],
   },
   { test: TT3_NAME, parameters: [TOTAL_T3] },
+  { test: TT4_NAME, parameters: [TOTAL_T4] },
   {
     test: 'Coagulation profile (PT/INR, APTT)',
     parameters: [

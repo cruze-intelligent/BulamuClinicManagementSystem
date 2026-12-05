@@ -1,5 +1,6 @@
 {
   "Total T3 (TT3)": ["nmol/L", "ng/mL"],
+  "Total T4 (TT4)": ["nmol/L", "ug/dL"],
   "Free T3": ["pmol/L", "pg/mL"],
   "Free T4": ["pmol/L", "ng/dL"],
   "TSH": ["mIU/L", "µIU/mL"],

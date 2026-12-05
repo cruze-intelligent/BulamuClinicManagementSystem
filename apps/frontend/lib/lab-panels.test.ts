@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LAB_PANELS, LAB_UNIT_OPTIONS, TT3_NAME, blankValues, fillEmptyReferences, flagFor, labPanelFor, referenceText } from './lab-panels';
+import { LAB_PANELS, LAB_UNIT_OPTIONS, TFT_NAME, TT3_NAME, TT4_NAME, blankValues, fillEmptyReferences, flagFor, labPanelFor, referenceText } from './lab-panels';
 import { LAB_TESTS_CATALOG, findLabTest } from './lab-tests-catalog';
 
 describe('lab results entered value by value', () => {
@@ -25,6 +25,20 @@ describe('lab results entered value by value', () => {
       expect(matches.length, name).toBeGreaterThan(0);
       expect(matches.every((row) => row.unit === options[0]), name).toBe(true);
     }
+  });
+
+  it('offers the analyser units for Total T3 and Total T4 without changing the free-hormone units', () => {
+    expect(LAB_UNIT_OPTIONS.get(TT3_NAME)).toEqual(['nmol/L', 'ng/mL']);
+    expect(LAB_UNIT_OPTIONS.get(TT4_NAME)).toEqual(['nmol/L', 'ug/dL']);
+    expect(LAB_UNIT_OPTIONS.get('Free T3')).toEqual(['pmol/L', 'pg/mL']);
+    expect(LAB_UNIT_OPTIONS.get('Free T4')).toEqual(['pmol/L', 'ng/dL']);
+    const tft = labPanelFor(TFT_NAME)!;
+    expect(tft.parameters.map((row) => row.name)).toEqual(['TSH', TT3_NAME, TT4_NAME, 'Free T4', 'Free T3']);
+    expect(findLabTest('TT4')?.name).toBe(TT4_NAME);
+    expect(labPanelFor('TT4')?.parameters).toEqual([{ name: TT4_NAME, unit: 'nmol/L' }]);
+    const preferences = [{ parameter: TT4_NAME, unit: 'ug/dL', low: 5.4, high: 14.4 }];
+    expect(blankValues(tft, 'FEMALE', 43, preferences).find((row) => row.name === TT4_NAME)).toMatchObject({ unit: 'ug/dL', low: 5.4, high: 14.4 });
+    expect(blankValues(tft, 'FEMALE', 8, preferences).find((row) => row.name === TT4_NAME)).toMatchObject({ unit: 'ug/dL', low: null, high: null });
   });
 
   it('never fills a missing range from a template in another unit', () => {

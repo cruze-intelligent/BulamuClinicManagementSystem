@@ -25,7 +25,7 @@ import { calculateAgeYears } from '@/lib/age';
 import { LAB_TESTS_CATALOG, LAB_TEST_GROUPS, findLabTest } from '@/lib/lab-tests-catalog';
 import { formatDayTime } from '@/lib/time';
 import { openPdfWithAuth } from '@/lib/download';
-import { blankValues, fillEmptyReferences, hasReference, isResearchParameter, labPanelFor, LAB_UNIT_OPTIONS, type LabUnitDefault, type LabValue } from '@/lib/lab-panels';
+import { blankValues, fillEmptyReferences, hasReference, isResearchParameter, labPanelFor, LAB_UNIT_OPTIONS, TFT_NAME, type LabUnitDefault, type LabValue } from '@/lib/lab-panels';
 import { LabValuesForm, LabValuesTable } from '@/components/lab-values';
 import { LabUnitSettings } from '@/components/lab-unit-settings';
 import { DraftNote } from '@/components/draft-note';
@@ -296,8 +296,7 @@ function LabTestCard({
   const defaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears, unitDefaults ?? []) : [];
   const baseDefaults = panel ? blankValues(panel, test.patient?.sex, patientAgeYears) : [];
   const rangesByUnit = [...defaults, ...baseDefaults.filter((row) => !defaults.some((preferred) => preferred.name === row.name && preferred.unit === row.unit))];
-  const startValues = (): LabValue[] => {
-    const saved = test.values ?? [];
+  const startValues = (saved: LabValue[] = test.values ?? []): LabValue[] => {
     const rows = defaults.map((row) => {
       const existing = saved.find((value) => value.name === row.name);
       if (!existing) return row;
@@ -331,7 +330,14 @@ function LabTestCard({
     isEmpty: (v) => v.mode === 'view' || (v.results === (test.results || '') && JSON.stringify(v.values) === JSON.stringify(startValues()) && v.comment === (test.comment ?? '') && !v.reason.trim()),
     label: `Lab result - ${test.testName}${test.patient?.name ? ` for ${test.patient.name}` : ''}`,
     path: '/lab',
-    onRestore: (v) => { setMode(v.mode); setResults(v.results); setValues(v.values); setComment(v.comment); setReason(v.reason); },
+    onRestore: (v) => {
+      setMode(v.mode);
+      setResults(v.results);
+      // An older thyroid draft may not have a TT4 row yet. Add it without relabelling entries.
+      setValues(panel?.test === TFT_NAME ? startValues(v.values) : v.values);
+      setComment(v.comment);
+      setReason(v.reason);
+    },
   });
   const filled = values.filter((v) => v.value.trim());
   const verified = !!test.verifiedAt;
@@ -476,6 +482,7 @@ function LabTestCard({
                   {' '}Decimal points are accepted.
                 </p>
               )}
+              {panel?.test === TFT_NAME && <p className="text-sm text-slate-600 dark:text-slate-400">Use the Total T3 and Total T4 rows for analyser results labelled TT3 and TT4, not the Free T3 or Free T4 rows.</p>}
               {!unitDefaults && values.some((value) => LAB_UNIT_OPTIONS.has(value.name)) && <p className="text-xs text-amber-800 dark:text-amber-300">Facility defaults are not loaded. Check the selected units and ranges against your analyser before saving.</p>}
               {canFillReferences && <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <Button type="button" size="sm" variant="outline" onClick={() => { setValues((current) => fillEmptyReferences(current, rangesByUnit)); setReferenceRevision((revision) => revision + 1); }}>Fill empty references from template</Button>

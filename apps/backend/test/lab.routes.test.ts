@@ -100,19 +100,22 @@ describe('lab routes', () => {
     expect((await app.inject({ method: 'GET', url: collection, headers: lab })).json().defaults).toEqual([]);
   });
 
-  it('keeps a verified TFT result and both PDF paths unchanged after updating the facility default', async () => {
+  it.each([
+    { name: 'Total T3 (TT3)', value: '2.23', low: 1.4, high: 3, alternate: { unit: 'ng/mL', low: 0.9, high: 1.9 } },
+    { name: 'Total T4 (TT4)', value: '110', low: 70, high: 185, alternate: { unit: 'ug/dL', low: 5.4, high: 14.4 } },
+  ])('keeps a verified $name result and both PDF paths unchanged after updating the facility default', async ({ name, value, low, high, alternate }) => {
     const clinic = await seedClinic();
     const { user, password } = await seedUser({ clinicId: clinic.id, role: 'ADMIN' });
     const headers = authHeader((await loginAs(app, user.email, password)).token);
     const patient = await prisma.patient.create({ data: { name: 'Sample Patient', phone: '0700', clinicId: clinic.id } });
     const test = await prisma.labTest.create({ data: { patientId: patient.id, testName: 'Thyroid function tests (TFTs)', results: '', orderedBy: user.name } });
-    const result = { name: 'Total T3 (TT3)', value: '2.23', unit: 'nmol/L', low: 1.4, high: 3 };
+    const result = { name, value, unit: 'nmol/L', low, high };
     const save = await app.inject({ method: 'PATCH', url: `/lab/${test.id}`, headers, payload: { values: [result] } });
     expect(save.statusCode).toBe(200);
     expect((await app.inject({ method: 'POST', url: `/lab/${test.id}/verify`, headers })).statusCode).toBe(200);
     const update = await app.inject({
       method: 'PUT', url: `/lab/clinic/${clinic.id}/unit-defaults/${encodeURIComponent(result.name)}`, headers,
-      payload: { unit: 'ng/mL', low: 0.9, high: 1.9 },
+      payload: alternate,
     });
     expect(update.statusCode).toBe(200);
     expect(await prisma.labTest.findUnique({ where: { id: test.id } })).toMatchObject({ values: [{ ...result, flag: null }] });
@@ -120,11 +123,12 @@ describe('lab routes', () => {
       const document = await app.inject({ method: 'GET', url, headers });
       expect(document.statusCode).toBe(200);
       const text = pdfText(document.rawPayload);
-      expect(text).toContain('Total T3 (TT3)');
-      expect(text).toContain('2.23');
+      expect(text).toContain(name);
+      expect(text).toContain(value);
       expect(text).toContain('nmol/L');
-      expect(text).toContain('1.4 - 3');
-      expect(text).not.toMatch(/ng\/mL|0\.9 - 1\.9/);
+      expect(text).toContain(`${low} - ${high}`);
+      expect(text).not.toContain(alternate.unit);
+      expect(text).not.toContain(`${alternate.low} - ${alternate.high}`);
     }
   });
 });

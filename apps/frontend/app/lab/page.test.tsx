@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { writeDraft } from '@/lib/drafts';
 import type { LocalLabTest } from '@/lib/local-first';
 
 const state = vi.hoisted(() => ({ tests: [] as LocalLabTest[], changed: () => {}, canVerify: false, role: 'LAB_TECH' }));
@@ -126,6 +127,7 @@ describe('CBC entry and correction screens', () => {
 
 describe('facility lab unit defaults', () => {
   const tt3 = 'Total T3 (TT3)';
+  const tt4 = 'Total T4 (TT4)';
   const tft = 'Thyroid function tests (TFTs)';
   const response = (data: object) => ({ ok: true, json: async () => ({ success: true, ...data }) });
 
@@ -178,11 +180,58 @@ describe('facility lab unit defaults', () => {
     expect(screen.queryByRole('button', { name: 'Facility lab units' })).not.toBeInTheDocument();
   });
 
+  it('sets a TT4 analyser preset and opens it on the Total row without changing Free T4', async () => {
+    state.role = 'ADMIN';
+    state.tests = [cbc({ testName: tft })];
+    const fetcher = vi.fn(async (url: string, options: RequestInit) => {
+      if (options.method === 'PUT') return response({ preference: { ...JSON.parse(options.body as string), parameter: tt4 } });
+      if (url.endsWith('/unit-defaults')) return response({ defaults: [] });
+      return response({ tests: state.tests });
+    });
+    vi.stubGlobal('fetch', fetcher);
+    render(<LabPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Facility lab units' }));
+    fireEvent.change(await screen.findByLabelText('Parameter'), { target: { value: tt4 } });
+    fireEvent.change(screen.getByLabelText('Default unit'), { target: { value: 'nmol/L' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use supplied TT4 interval (70.00–185.0 nmol/L)' }));
+    expect(screen.getByLabelText('Adult low')).toHaveValue(70);
+    expect(screen.getByLabelText('Adult high')).toHaveValue(185);
+    fireEvent.change(screen.getByLabelText('Default unit'), { target: { value: 'ug/dL' } });
+    expect(screen.getByLabelText('Adult high')).toHaveValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Use supplied TT4 interval (5.40–14.40 ug/dL)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save facility default' }));
+    await screen.findByText(`Facility default saved for ${tt4}.`);
+    const request = fetcher.mock.calls.find(([, options]) => options.method === 'PUT');
+    expect(request?.[0]).toContain(encodeURIComponent(tt4));
+    expect(JSON.parse(request![1].body as string)).toEqual({ unit: 'ug/dL', low: 5.4, high: 14.4 });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter result' }));
+    expect(screen.getByLabelText(`${tt4} unit`)).toHaveValue('ug/dL');
+    expect(screen.getByLabelText(`${tt4} highest normal`)).toHaveValue('14.4');
+    expect(screen.getByLabelText('Free T4 unit')).toHaveValue('pmol/L');
+    expect(screen.getByText(/Use the Total T3 and Total T4 rows/)).toBeVisible();
+  });
+
   it('keeps a pre-existing free-text TT3 result editable', async () => {
     state.tests = [cbc({ testName: tt3, status: 'COMPLETED', results: 'TT3: 2.23 nmol/L' })];
     render(<LabPage />);
     fireEvent.click(screen.getByRole('button', { name: /^Awaiting verification/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit result and references' }));
     expect(screen.getByRole('textbox', { name: /^Result$/ })).toHaveValue('TT3: 2.23 nmol/L');
+  });
+
+  it('adds a blank TT4 row to an older thyroid draft without changing the recorded TT3 entry', async () => {
+    const test = cbc({ testName: tft });
+    state.tests = [test];
+    localStorage.setItem('user', JSON.stringify({ id: 'lab-user' }));
+    const savedAt = writeDraft('lab-result', test.id, {
+      mode: 'enter', results: '', comment: '', reason: '',
+      values: [{ name: tt3, value: '1.2', unit: 'ng/mL', low: 0.9, high: 1.9 }],
+    });
+    expect(savedAt).not.toBeNull();
+    render(<LabPage />);
+    expect(await screen.findByLabelText(`${tt4} result`, {}, { timeout: 5000 })).toHaveValue('');
+    expect(screen.getByLabelText(`${tt3} result`)).toHaveValue('1.2');
+    expect(screen.getByLabelText(`${tt3} unit`)).toHaveValue('ng/mL');
+    expect(screen.getByLabelText(`${tt3} highest normal`)).toHaveValue('1.9');
   });
 });
