@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SyncPushError } from '@/lib/local-first';
 import { PwaRuntime } from './pwa-runtime';
+import { StaffNoticeDetails, StaffNoticesProvider } from './staff-notices';
 
 const queue = vi.hoisted(() => ({ pending: 1, push: vi.fn(), pull: vi.fn() }));
 vi.mock('@/lib/local-first', async (original) => ({
@@ -22,6 +23,7 @@ beforeEach(() => {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   vi.spyOn(console, 'error').mockImplementation(() => {});
   localStorage.clear();
+  sessionStorage.clear();
   localStorage.setItem('user', JSON.stringify({ id: 'nurse-a', role: 'NURSE', clinicId: 'clinic-a' }));
   localStorage.setItem('token', 'session-a');
   queue.pending = 1;
@@ -30,22 +32,36 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const settle = async () => { await act(async () => {}); };
+const mount = (showWidget = true) => render(
+  <StaffNoticesProvider scope={showWidget ? 'clinic-a:nurse-a' : null}>
+    <PwaRuntime showWidget={showWidget} />
+    <StaffNoticeDetails />
+  </StaffNoticesProvider>,
+);
 
 describe('automatic sync recovery', () => {
-  it('explains when a saved page opens even though other websites work', async () => {
+  it('briefly shows a non-blocking warning and keeps the connection guidance in Notifications', async () => {
     const serviceWorker = Object.assign(new EventTarget(), { ready: Promise.resolve({ active: { postMessage: vi.fn() } }) });
     vi.stubGlobal('navigator', { onLine: true, serviceWorker });
-    render(<PwaRuntime />);
+    mount();
     await settle();
     await act(async () => { serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'BULAMU_CONNECTION_FALLBACK' } })); });
-    expect(screen.getByRole('alert')).toHaveTextContent('Other websites may still work');
-    expect(screen.getByRole('alert')).toHaveTextContent('Keep saved work and site data');
+    expect(screen.getByRole('status')).toHaveTextContent('Connection issue');
+    expect(screen.getByRole('status')).toHaveClass('pointer-events-none');
+    expect(screen.getByText(/Other websites may still work/)).toHaveTextContent('Keep saved work and site data');
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+    expect(screen.getByRole('status')).toBeVisible();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByText(/Other websites may still work/)).toBeVisible();
+    await act(async () => { serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'BULAMU_CONNECTION_FALLBACK' } })); });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect((await serviceWorker.ready).active.postMessage).toHaveBeenCalledWith({ type: 'BULAMU_CONNECTION_STATUS' });
   });
 
   it('sends work immediately when the device reconnects', async () => {
     online = false;
-    render(<PwaRuntime />);
+    mount();
     await settle();
     expect(queue.push).not.toHaveBeenCalled();
     online = true;
@@ -89,7 +105,7 @@ describe('automatic sync recovery', () => {
 
   it('explains unacknowledged work even when downloading updates succeeds', async () => {
     queue.push.mockResolvedValue({ synced: 0, pending: 1, deferredReason: 'dependency' });
-    render(<PwaRuntime />);
+    mount();
     await settle();
     expect(screen.getByText(/waiting for their patient or visit/)).toBeVisible();
     expect(screen.queryByText('Synced')).not.toBeInTheDocument();
@@ -97,17 +113,21 @@ describe('automatic sync recovery', () => {
 
   it('shows a sign-in explanation for a rejected upload instead of blaming the connection', async () => {
     queue.push.mockRejectedValue(new SyncPushError(401, 'Sign in again to send saved changes. Unsynced work remains on this device.'));
-    render(<PwaRuntime />);
+    mount();
     await settle();
     expect(screen.getByText(/Sign in again to send saved changes/)).toBeVisible();
     expect(queue.pending).toBe(1);
   });
 
   it('does not upload facility work from public pages or a platform-administrator session', async () => {
-    const view = render(<PwaRuntime showWidget={false} />);
+    online = false;
+    const view = mount(false);
     await settle();
     expect(queue.push).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Check Wi-Fi or mobile data/)).not.toBeInTheDocument();
     view.unmount();
+    online = true;
     localStorage.setItem('user', JSON.stringify({ role: 'SUPER_ADMIN' }));
     render(<PwaRuntime />);
     await settle();

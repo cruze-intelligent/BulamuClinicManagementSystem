@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { useStaffNotice, useStaffNotices } from '@/components/staff-notices';
+
+const UPDATE_MESSAGE = 'Save your current work, then refresh to get the latest changes. Saved records and drafts on this device are kept.';
+const UPDATE_HELP = 'If changes still do not appear, close all Bulamu tabs or the installed app and reopen it while online. Do not clear site data or uninstall the app while work is unsynced.';
+const UPDATE_APOLOGY = 'We apologise for any disruption during the update.';
 
 /** The build this page is running - the same value each deploy writes to /version.json. */
 export const RUNNING_RELEASE = process.env.NEXT_PUBLIC_BUILD_ID ?? '';
@@ -36,8 +41,10 @@ export async function newerReleaseAvailable(running: string = RUNNING_RELEASE, f
  * refresh and get the changes (and avoid a page breaking as it loads pieces of
  * the new version). Work saved on the device is kept through a refresh.
  */
-export function UpdateNotice({ runningRelease = RUNNING_RELEASE, belowMobileHeader = false }: { runningRelease?: string; belowMobileHeader?: boolean } = {}) {
+export function UpdateNotice({ runningRelease = RUNNING_RELEASE }: { runningRelease?: string } = {}) {
   const [ready, setReady] = useState(false);
+  const staffNotices = useStaffNotices();
+  useStaffNotice('app-update', 'Bulamu has been updated', ready ? `${UPDATE_MESSAGE} ${UPDATE_HELP} ${UPDATE_APOLOGY}` : null);
 
   useEffect(() => {
     let stopped = false;
@@ -84,17 +91,17 @@ export function UpdateNotice({ runningRelease = RUNNING_RELEASE, belowMobileHead
     };
   }, [runningRelease]);
 
-  if (!ready) return null;
+  if (!ready || staffNotices) return null;
   return (
-    <div role="status" className={`sticky ${belowMobileHeader ? 'top-14 lg:top-0' : 'top-0'} z-40 flex justify-center py-2 print:hidden`}>
+    <div role="status" className="flex justify-center py-2 print:hidden">
       <div className="flex w-full max-w-xl flex-wrap items-center gap-3 rounded-lg border border-emerald-300 bg-white px-4 py-3 shadow-lg dark:border-emerald-800 dark:bg-slate-900">
         <RefreshCw className="size-5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
         <div className="min-w-0 flex-1 basis-[14rem] text-sm text-slate-800 dark:text-slate-200">
-          <p><strong className="font-semibold">Bulamu has been updated.</strong> Save your current work, then refresh to get the latest changes. Saved records and drafts on this device are kept.</p>
+          <p><strong className="font-semibold">Bulamu has been updated.</strong> {UPDATE_MESSAGE}</p>
           <details className="mt-1 text-xs text-slate-600 dark:text-slate-400">
             <summary className="cursor-pointer font-medium text-emerald-700 dark:text-emerald-300">Update help</summary>
-            <p className="mt-1">If changes still do not appear, close all Bulamu tabs or the installed app and reopen it while online. Do not clear site data or uninstall the app while work is unsynced.</p>
-            <p className="mt-1">We apologise for any disruption during the update.</p>
+            <p className="mt-1">{UPDATE_HELP}</p>
+            <p className="mt-1">{UPDATE_APOLOGY}</p>
           </details>
         </div>
         <div className="flex items-center gap-1">

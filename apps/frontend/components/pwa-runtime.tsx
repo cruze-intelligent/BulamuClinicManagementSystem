@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, CircleAlert, Download, RefreshCw, TriangleAlert, Wifi, WifiOff, X } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Download, RefreshCw, TriangleAlert, Wifi, WifiOff } from 'lucide-react';
 import {
   countPendingMutations,
   flushSyncQueue,
@@ -16,6 +16,7 @@ import {
 import { isLapsed, readSubscription, SUBSCRIPTION_CHANGE_EVENT } from '@/lib/subscription-state';
 import { getInstallPrompt, INSTALL_PROMPT_EVENT, promptInstall, setInstallPrompt, type BeforeInstallPromptEvent } from '@/lib/install-prompt';
 import { USER_WARNING_EVENT } from '@/lib/user-warnings';
+import { useStaffNotice } from '@/components/staff-notices';
 
 
 // The platform administrator records nothing on the device, so there is
@@ -145,13 +146,10 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
       setBrowserStorageWarning(true);
     }
 
-    let warningTimer: ReturnType<typeof setTimeout> | null = null;
     const onUserWarning = (event: Event) => {
       const message = (event as CustomEvent<string>).detail;
       if (typeof message !== 'string' || !message.trim()) return;
       setUserWarning(message);
-      if (warningTimer) clearTimeout(warningTimer);
-      warningTimer = setTimeout(() => setUserWarning(null), 20_000);
     };
     window.addEventListener(USER_WARNING_EVENT, onUserWarning);
 
@@ -225,7 +223,6 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
 
     return () => {
       window.clearInterval(background);
-      if (warningTimer) clearTimeout(warningTimer);
       clearTimeout(resumeTimer);
       unsubscribe();
       window.removeEventListener(SUBSCRIPTION_CHANGE_EVENT, subscriptionChanged);
@@ -259,14 +256,16 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   const blockedTitle = `${pending} saved change${pending === 1 ? '' : 's'} on this device can't be sent because your facility's subscription has ended. They are kept here and sent as soon as it is renewed - don't clear this browser's data.`;
   const hideSyncStatus = isPlatformAdmin();
   const showStatusWidget = showWidget && (!hideSyncStatus || !!installPrompt);
-  const warnings = [
-    userWarning ? { key: 'user', text: userWarning, close: () => setUserWarning(null) } : null,
-    !online ? { key: 'offline', text: 'This device is offline. Check Wi-Fi or mobile data. Keep this browser open until the sync indicator confirms saved work has been sent.' } : null,
-    browserStorageWarning ? { key: 'browser-storage', text: 'This browser is blocking or has filled its local storage. Drafts and offline lists may not be kept; free browser/device space, allow storage for this site, and copy important work before refreshing.' } : null,
-    localDataWarning ? { key: 'local-data', text: 'Bulamu could not read this device’s offline database. Browser storage may be blocked or damaged; do not clear site data, and contact support before continuing offline.' } : null,
-    apiWarning ? { key: 'api', text: apiWarning, retry: handleManualSync } : null,
-    syncSlow && !apiWarning ? { key: 'slow-sync', text: 'The connection is taking longer than usual. You can keep working; saved changes remain pending until sync finishes.' } : null,
-  ].filter((warning): warning is NonNullable<typeof warning> => !!warning);
+  useStaffNotice('connection', 'Connection issue', showWidget ? userWarning : null);
+  useStaffNotice('offline', 'This device is offline', showWidget && !online
+    ? 'Check Wi-Fi or mobile data. Keep this browser open until the sync indicator confirms saved work has been sent.' : null);
+  useStaffNotice('browser-storage', 'Browser storage issue', showWidget && browserStorageWarning
+    ? 'This browser is blocking or has filled its local storage. Copy important work before refreshing; allow storage for this site or free device space.' : null);
+  useStaffNotice('local-data', 'Offline data could not be read', showWidget && !hideSyncStatus && localDataWarning
+    ? 'Browser storage may be blocked or damaged. Do not clear site data. Contact support before continuing offline.' : null);
+  useStaffNotice('api', 'Sync needs attention', showWidget ? apiWarning : null, '/sync-activity');
+  useStaffNotice('slow-sync', 'Sync is taking longer than usual', showWidget && syncSlow && pending > 0 && !apiWarning
+    ? 'You can keep working; saved changes remain pending until sync finishes.' : null, '/sync-activity', false);
 
   // Service worker registration and the install prompt listener above always
   // run so offline caching and installability work from a visitor's first
@@ -275,20 +274,8 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   // otherwise sit on top of page content like the footer contact icons.
   return (
     <>
-      {warnings.length > 0 && (
-        <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-16 z-[55] flex flex-col items-center gap-2 px-3">
-          {warnings.map((warning) => (
-            <div key={warning.key} role="alert" className="pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow-lg dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-              <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-              <p className="min-w-0 flex-1">{warning.text}</p>
-              {'retry' in warning && warning.retry && <button type="button" className="rounded bg-amber-900 px-2.5 py-1 text-xs font-semibold text-white hover:bg-amber-800 dark:bg-amber-100 dark:text-amber-950" onClick={warning.retry}>Retry sync</button>}
-              {'close' in warning && warning.close && <button type="button" aria-label="Dismiss warning" className="rounded p-1 hover:bg-amber-100 dark:hover:bg-amber-900" onClick={warning.close}><X className="size-4" aria-hidden="true" /></button>}
-            </div>
-          ))}
-        </div>
-      )}
       {showStatusWidget && (
-        <div className="fixed bottom-4 right-4 z-50 flex flex-wrap items-center justify-end gap-2">
+        <div className="mb-2 flex flex-wrap items-center justify-end gap-2 print:hidden">
           {installPrompt && (
             <button
               type="button"

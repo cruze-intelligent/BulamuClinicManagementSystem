@@ -11,6 +11,7 @@ import { UpdateNotice } from '@/components/update-notice';
 import { ResultAlerts } from '@/components/result-alerts';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { TrialBanner } from '@/components/trial-banner';
+import { StaffNoticesProvider } from '@/components/staff-notices';
 import { useSidebar } from '@/lib/sidebar-provider';
 import { useAuth, getHomePath } from '@/lib/useAuth';
 import { clearStaffSession, loginPathFor, tokenExpiry, watchForEndedSession, type SessionEndReason } from '@/lib/staff-session';
@@ -81,9 +82,9 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   // endpoints with an empty user object (e.g. /dashboard/undefined).
   if (showSidebar && !authChecked) return null;
 
+  const noticeScope = showSidebar && user?.id ? JSON.stringify([user.clinicId, user.id]) : null;
   return (
-    <>
-      <PwaRuntime showWidget={showSidebar} />
+    <StaffNoticesProvider key={noticeScope} scope={noticeScope}>
       {showSidebar && <ResultAlerts />}
       {showSidebar && <OnboardingTour />}
       {showSidebar && <Sidebar />}
@@ -109,10 +110,11 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             : ''
         }
       >
-        <UpdateNotice belowMobileHeader={showSidebar} />
+        <UpdateNotice />
+        <PwaRuntime showWidget={showSidebar} />
         {showSidebar && <TrialBanner />}
         {children}
       </div>
-    </>
+    </StaffNoticesProvider>
   );
 }

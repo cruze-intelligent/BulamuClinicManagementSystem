@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { UpdateNotice } from './update-notice';
+import { StaffNoticeDetails, StaffNoticesProvider, useStaffNotice } from './staff-notices';
 
 beforeEach(() => {
   vi.useFakeTimers();
+  sessionStorage.clear();
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
 });
@@ -11,7 +13,32 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstub
 
 const response = (release: string) => ({ ok: true, json: async () => ({ release }) });
 
+function RoutineWarning() {
+  useStaffNotice('offline', 'Connection issue', 'Check internet access.');
+  return null;
+}
+
 describe('persistent update guidance', () => {
+  it('announces a release over a routine warning and keeps refresh controls in staff Notifications', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => response('new-release')));
+    await act(async () => {
+      render(
+        <StaffNoticesProvider scope="clinic:staff">
+          <RoutineWarning />
+          <UpdateNotice runningRelease="old-release" />
+          <StaffNoticeDetails />
+        </StaffNoticesProvider>,
+      );
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Bulamu has been updated');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Connection issue');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refresh now' })).toBeVisible();
+    expect(screen.getByText(/Save your current work/)).toHaveTextContent('Do not clear site data');
+    expect(screen.getByText('Check internet access.')).toBeVisible();
+  });
+
   it('checks on opening and keeps the notice visible with save, refresh and reopen guidance', async () => {
     const fetcher = vi.fn(async () => response('new-release'));
     vi.stubGlobal('fetch', fetcher);

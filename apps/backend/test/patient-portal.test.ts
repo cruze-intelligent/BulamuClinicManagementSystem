@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import { buildTestApp, seedClinic, seedUser, loginAs, authHeader } from './helpers';
 import { resetDb } from './db';
 import { prisma } from '../src/lib/prisma';
+import { invalidateSubscriptionCache } from '../src/lib/subscription';
 
 async function registerPatient(app: FastifyInstance, token: string, overrides: Partial<{ name: string; phone: string }> = {}) {
   const response = await app.inject({
@@ -399,6 +400,40 @@ describe('patient portal', () => {
     const record = meAfterAccept.json().records[0];
     expect(record.appointmentRequests[0].status).toBe('ACCEPTED');
     expect(record.appointments).toHaveLength(1);
+  });
+
+  it('keeps the patient portal usable after a clinic lapses, without unblocking the clinic staff', async () => {
+    const clinic = await seedClinic();
+    const { user, password } = await seedUser({ clinicId: clinic.id, role: 'NURSE' });
+    const { user: doctor } = await seedUser({ clinicId: clinic.id, role: 'DOCTOR' });
+    const { token: staffToken } = await loginAs(app, user.email, password);
+    const patientId = await registerPatient(app, staffToken);
+    const account = await createActivePortalAccount(app, staffToken, patientId);
+    await prisma.subscription.update({ where: { clinicId: clinic.id }, data: { status: 'PAST_DUE' } });
+    invalidateSubscriptionCache(clinic.id);
+
+    const login = await app.inject({
+      method: 'POST', url: '/patient-auth/login', payload: { identifier: account.portableId, password: account.password },
+    });
+    expect(login.statusCode).toBe(200);
+    const patientHeaders = authHeader(login.json().token);
+    const records = await app.inject({ method: 'GET', url: '/patient-portal/me', headers: patientHeaders });
+    expect(records.statusCode).toBe(200);
+    expect(records.json().records).toHaveLength(1);
+
+    const date = new Date(Date.now() + 86400000).toISOString();
+    const request = await app.inject({
+      method: 'POST', url: '/patient-portal/appointments/request', headers: patientHeaders,
+      payload: { recordId: patientId, preferredDate: date },
+    });
+    expect(request.statusCode).toBe(200);
+    const requestId = request.json().appointmentRequest.id;
+    const accept = await app.inject({
+      method: 'POST', url: `/appointment-requests/${requestId}/accept`, headers: authHeader(staffToken),
+      payload: { doctorId: doctor.id, date, time: '10:00' },
+    });
+    expect(accept.statusCode).toBe(402);
+    expect(await prisma.appointmentRequest.findUnique({ where: { id: requestId } })).toMatchObject({ status: 'PENDING' });
   });
 
   it('lets staff decline an appointment request with no appointment created', async () => {

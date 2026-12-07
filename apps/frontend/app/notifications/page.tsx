@@ -1,6 +1,7 @@
 'use client';
 
 import { NotificationCenter } from '@/components/notification-center';
+import { StaffNoticeDetails } from '@/components/staff-notices';
 
 export default function NotificationsPage() {
   return (
@@ -10,6 +11,7 @@ export default function NotificationsPage() {
         <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
           Alerts relevant to your role at this facility.
         </p>
+        <StaffNoticeDetails />
         <NotificationCenter basePath="/notifications" tokenKey="token" />
       </div>
     </div>

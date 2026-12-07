@@ -30,7 +30,7 @@ const faqCategories: FaqCategory[] = [
       {
         question: 'How do I get the latest update if a change is not showing?',
         answer:
-          'When a new version is available, a notice stays visible until you refresh. Save your current work, then choose Refresh now. If the change still does not appear, close all Bulamu tabs or the installed app and reopen it while online. Do not clear site data or uninstall the app while records or drafts are unsynced. If printing fails, follow the message in the document window; you can save the PDF and open it in a PDF reader to print.',
+          'When a new version is available, a brief notice appears. Save your current work, then open Notifications and choose Refresh now. If the change still does not appear, close all Bulamu tabs or the installed app and reopen it while online. Do not clear site data or uninstall the app while records or drafts are unsynced. If printing fails, follow the message in the document window; you can save the PDF and open it in a PDF reader to print.',
       },
       {
         question: 'Why are some CBC reference and flag columns blank?',

@@ -701,15 +701,16 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
   };
   const statusOf = (verified: boolean) => ({ text: verified ? 'Verified' : 'Preliminary', color: verified ? BRAND_TEAL : '#b45309' });
   const flagWord = (f: 'H' | 'L' | 'A' | null) => (f ? ({ H: 'High', L: 'Low', A: 'Abnormal' } as const)[f] : '');
-  const sectionTitle = (title: string, right: { text: string; color: string }) => {
+  const sectionTitle = (title: string, right: { text: string; color: string }, enlarged = false) => {
     if (doc.y > pageEnd() - 50) continuePage();
     doc.moveDown(0.6);
     rule();
     doc.moveDown(0.4);
     const top = doc.y;
-    doc.font('Helvetica-Bold').fontSize(10.5).fillColor(BRAND_TEAL_DARK).text(title, L, top, { width: 380 });
+    doc.font('Helvetica-Bold').fontSize(enlarged ? 13 : 10.5).fillColor(BRAND_TEAL_DARK).text(title, L, top, { width: enlarged ? 330 : 380 });
+    const titleBottom = enlarged ? doc.y : top + 13;
     doc.font('Helvetica-Bold').fontSize(7.5).fillColor(right.color).text(right.text.toUpperCase(), L + 330, top + 2, { width: 165, align: 'right' });
-    doc.y = Math.max(doc.y, top + 13);
+    doc.y = Math.max(doc.y, titleBottom);
   };
 
   // Short results (one value, or a line of text - B/S, RBS, RDTs...) share one table, so several fit on a page.
@@ -814,15 +815,19 @@ export async function generateLabResultsPdf(input: LabResultsPdfInput): Promise<
 
   // Imaging: the examination, what was seen, and the conclusion.
   for (const r of imaging) {
-    sectionTitle(`${r.examination} (${r.modality})`, { text: 'Reported', color: BRAND_TEAL });
+    // Use the available A4 space on standalone scan reports without expanding
+    // ECGs or changing the existing pagination of lab and combined reports.
+    const enlarged = input.tests.length === 0 && !/^(ECG|Electrocardiography)\b/i.test(r.modality);
+    const reportSize = enlarged ? 12 : 9;
+    sectionTitle(`${r.examination} (${r.modality})`, { text: 'Reported', color: BRAND_TEAL }, enlarged);
     if (r.findings) {
       if (doc.y > pageEnd() - 30) continuePage();
-      doc.font('Helvetica').fontSize(9).fillColor(INK).text(r.findings.trim(), L, doc.y, { width: W });
+      doc.font('Helvetica').fontSize(reportSize).fillColor(INK).text(r.findings.trim(), L, doc.y, { width: W });
     }
     if (r.impression) {
       if (doc.y > pageEnd() - 20) continuePage();
       doc.moveDown(0.2);
-      doc.font('Helvetica-Bold').fontSize(9).fillColor(INK).text(`Impression: ${r.impression.trim()}`, L, doc.y, { width: W });
+      doc.font('Helvetica-Bold').fontSize(reportSize).fillColor(INK).text(`Impression: ${r.impression.trim()}`, L, doc.y, { width: W });
     }
   }
 
