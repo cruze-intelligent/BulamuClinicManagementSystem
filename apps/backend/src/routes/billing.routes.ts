@@ -129,7 +129,8 @@ export async function billingRoutes(fastify: FastifyInstance) {
         });
       }
 
-      const merchantReference = `bulamu-${clinic.id}-${randomUUID()}`;
+      // Pesapal limits merchant references to 50 characters. The payment stores the clinic separately.
+      const merchantReference = `bulamu-${randomUUID()}`;
       const payment = await prisma.payment.create({
         data: {
           clinicId: clinic.id,

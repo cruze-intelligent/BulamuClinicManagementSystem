@@ -45,16 +45,23 @@ describe('billing routes', () => {
     expect(response.statusCode).toBe(403);
   });
 
-  it('starts a Pesapal order and returns a redirect url for ADMIN', async () => {
+  it('opens a Pesapal checkout with a valid merchant reference and saves that reference', async () => {
     const clinic = await seedClinic();
     const { user, password } = await seedUser({ clinicId: clinic.id, role: 'ADMIN' });
     const { token } = await loginAs(app, user.email, password);
 
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ token: 'access-token' }) }) // getAccessToken
-      .mockResolvedValueOnce({
-        ok: true, status: 200,
-        json: async () => ({ order_tracking_id: 'track-1', redirect_url: 'https://pay.pesapal.com/checkout/track-1' }),
+      .mockImplementationOnce(async (_url: string, init: RequestInit) => {
+        const { id } = JSON.parse(String(init.body));
+        // The old reference included two UUIDs and was rejected by this provider constraint.
+        if (typeof id !== 'string' || !/^[A-Za-z0-9._:-]{1,50}$/.test(id)) {
+          return { ok: false, status: 400, json: async () => ({ error: 'Invalid merchant reference' }) };
+        }
+        return {
+          ok: true, status: 200,
+          json: async () => ({ order_tracking_id: 'track-1', redirect_url: 'https://pay.pesapal.com/checkout/track-1' }),
+        };
       });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -63,6 +70,8 @@ describe('billing routes', () => {
     expect(response.json().redirectUrl).toBe('https://pay.pesapal.com/checkout/track-1');
 
     const payment = await prisma.payment.findFirst({ where: { clinicId: clinic.id } });
+    const order = JSON.parse(String(fetchMock.mock.calls[1][1].body));
+    expect(payment?.pesapalMerchantReference).toBe(order.id);
     expect(payment?.pesapalOrderTrackingId).toBe('track-1');
     expect(payment?.status).toBe('PENDING');
   });
