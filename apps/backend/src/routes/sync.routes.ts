@@ -274,13 +274,6 @@ export async function syncRoutes(fastify: FastifyInstance) {
             if (!existing || existing.deletedAt) continue;
             record = await prisma.consultation.update({ where: { id: payload.id }, data: { deletedAt: new Date() } });
           } else {
-            // Different IDs can be independent clinical entries, not an edit.
-            // Keep the recorded visit and let the clinician review the offline
-            // copy rather than silently overwriting notes, orders or billing.
-            if (appointment.consultation && appointment.consultation.id !== payload.id) {
-              reject(`Rejected consultation mutation ${mutationId}: ${VISIT_ALREADY_RECORDED}`);
-              continue;
-            }
             if (existing) {
               const stale = await recordConflictIfStale({
                 entity: 'Consultation', recordId: payload.id, clinicId: appointment.clinicId, mutationId,
@@ -331,6 +324,14 @@ export async function syncRoutes(fastify: FastifyInstance) {
             }
             const { vitals: visitVitals, ...visitText } = visitNotes.value;
             const vitalsData = visitVitals === undefined ? {} : { vitals: visitVitals ?? Prisma.DbNull };
+
+            // Different IDs can be independent clinical entries, not an edit.
+            // Keep the recorded visit and let the clinician review the offline
+            // copy rather than silently overwriting notes, orders or billing.
+            if (appointment.consultation && appointment.consultation.id !== payload.id) {
+              reject(`Rejected consultation mutation ${mutationId}: ${VISIT_ALREADY_RECORDED}`);
+              continue;
+            }
 
             // An older client re-sending a record it only knows as a string must
             // not flatten diagnoses a newer client already coded: leave them

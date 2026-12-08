@@ -71,7 +71,7 @@ describe('every change a device sends gets an answer, so none waits forever', ()
     const push = (...operations: Array<ReturnType<typeof op>>) => app.inject({
       method: 'POST', url: '/sync/push', headers: authHeader(token), payload: { operations },
     });
-    const visit = (symptoms: string, id = randomUUID(), appointmentId = appointment.id) => op('consultation', {
+    const visit = (symptoms: string, id: string = randomUUID(), appointmentId = appointment.id) => op('consultation', {
       id, appointmentId, patientId: patient.id, diagnosis: 'Sample diagnosis', symptoms, fee: 1000,
     });
 
