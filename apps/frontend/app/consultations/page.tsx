@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
@@ -23,6 +23,7 @@ export default function ConsultationsPage() {
   const [labTests, setLabTests] = useState<LocalLabTest[]>([]);
   const [loading, setLoading] = useState(true);
   const [printingId, setPrintingId] = useState<string | null>(null);
+  const scrolledToVisit = useRef<string | null>(null);
 
   const printPrescription = async (consultationId: string) => {
     setPrintingId(consultationId);
@@ -51,6 +52,14 @@ export default function ConsultationsPage() {
     return () => unsubscribe();
   }, []);
 
+  useEffect(() => {
+    const visit = consultations.find((consult) => window.location.hash === `#visit-${encodeURIComponent(consult.id)}`);
+    if (visit && visit.id !== scrolledToVisit.current) {
+      scrolledToVisit.current = visit.id;
+      document.getElementById(`visit-${visit.id}`)?.scrollIntoView({ block: 'start' });
+    }
+  }, [consultations]);
+
   return (
     <div className="min-h-screen p-4 sm:p-8 bg-slate-50 dark:bg-slate-950">
       <div className="max-w-4xl mx-auto">
@@ -68,7 +77,7 @@ export default function ConsultationsPage() {
 
         <WaitingRoom />
 
-        <WaitingForResults visits={consultations.filter((c) => c.awaitingResults)} labTests={labTests} />
+        <WaitingForResults visits={consultations.filter((c) => c.awaitingResults && c.syncStatus !== 'failed')} labTests={labTests} />
 
         <h2 className="mb-3 text-lg font-semibold text-slate-800 dark:text-slate-200">Visits recorded</h2>
         {loading ? (
@@ -80,19 +89,24 @@ export default function ConsultationsPage() {
         ) : (
           <div className="space-y-4">
             {consultations.map((consult) => (
-              <Card key={consult.id} className="p-6">
+              <Card key={consult.id} id={`visit-${consult.id}`} className="scroll-mt-20 p-6">
                 <div className="flex justify-between items-start mb-3">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-bold text-lg text-slate-800 dark:text-slate-200">
                         {consult.patient?.name || 'Patient'}
                       </h3>
-                      {consult.awaitingResults && (
+                      {consult.awaitingResults && consult.syncStatus !== 'failed' && (
                         <span className="text-xs bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full font-medium">Waiting for results</span>
                       )}
                       {consult.syncStatus === 'pending' && (
                         <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
                           Pending Sync
+                        </span>
+                      )}
+                      {consult.syncStatus === 'failed' && (
+                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-800 dark:bg-red-950 dark:text-red-200">
+                          Not synced · Local copy
                         </span>
                       )}
                     </div>
@@ -106,7 +120,7 @@ export default function ConsultationsPage() {
                   consultation={consult}
                   onPrintPrescription={() => printPrescription(consult.id)}
                   printing={printingId === consult.id}
-                  printDisabledReason={consult.syncStatus === 'pending' ? 'Available once this record has synced' : undefined}
+                  printDisabledReason={consult.syncStatus === 'failed' ? 'This local copy was not saved to the facility records' : consult.syncStatus === 'pending' ? 'Available once this record has synced' : undefined}
                 />
               </Card>
             ))}

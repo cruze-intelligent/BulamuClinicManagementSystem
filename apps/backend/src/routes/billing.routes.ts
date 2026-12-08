@@ -154,12 +154,15 @@ export async function billingRoutes(fastify: FastifyInstance) {
         billing: { emailAddress: admin.email, phoneNumber: clinic.phone, firstName: firstName || admin.name, lastName: rest.join(' ') || admin.name },
       });
 
-      if (!order.success || !order.orderTrackingId || !order.redirectUrl) {
-        await prisma.payment.update({ where: { id: payment.id }, data: { status: 'FAILED' } });
-        fastify.log.error({ pesapal: order.error, merchantReference }, 'Pesapal rejected the order request');
+      if (!order.success) {
+        const reason = order.missingCheckoutLink ? 'Pesapal did not return a usable payment link' : describePesapalError(order.error);
+        await prisma.payment.update({
+          where: { id: payment.id },
+          data: { status: 'FAILED', rawCallback: { checkoutFailure: order.missingCheckoutLink ? 'no-link' : 'rejected' } },
+        });
+        request.log.error({ providerStatus: order.httpStatus, merchantReference, reason }, 'Pesapal checkout could not start');
         return reply.status(502).send({
-          error: `Pesapal could not create the payment order: ${describePesapalError(order.error)}`,
-          details: order.error,
+          error: `Pesapal could not open checkout: ${reason}. If this keeps happening, give Bulamu support reference ${merchantReference}.`,
         });
       }
 

@@ -63,6 +63,12 @@ describe('registerIpnUrl', () => {
 });
 
 describe('submitOrderRequest', () => {
+  const order = {
+    id: 'merchant-ref-1', amount: 100000, currency: 'UGX', description: 'Bulamu subscription',
+    callbackUrl: 'https://bulamu.site/billing/callback/', notificationId: 'ipn-1',
+    billing: { emailAddress: 'admin@clinic.ug', firstName: 'Jane', lastName: 'Doe' },
+  };
+
   it('submits an order and returns the tracking id and redirect url', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true, status: 200,
@@ -71,18 +77,30 @@ describe('submitOrderRequest', () => {
 
     const result = await submitOrderRequest(
       'token',
-      {
-        id: 'merchant-ref-1', amount: 100000, currency: 'UGX', description: 'Bulamu subscription',
-        callbackUrl: 'https://app.bulamu.site/billing/callback', notificationId: 'ipn-1',
-        billing: { emailAddress: 'admin@clinic.ug', firstName: 'Jane', lastName: 'Doe' },
-      },
+      order,
       fetchMock,
       'https://sandbox.example'
     );
 
-    expect(result.success).toBe(true);
-    expect(result.orderTrackingId).toBe('track-1');
-    expect(result.redirectUrl).toBe('https://pay.pesapal.com/checkout/track-1');
+    expect(result).toEqual({ success: true, orderTrackingId: 'track-1', redirectUrl: 'https://pay.pesapal.com/checkout/track-1' });
+  });
+
+  it.each([undefined, 'https://not-pesapal.example/checkout', 'http://pay.pesapal.com/checkout'])(
+    'does not report checkout success with an unusable link (%s)',
+    async (redirect_url) => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true, status: 200, json: async () => ({ order_tracking_id: 'track-1', redirect_url }),
+      });
+      const result = await submitOrderRequest('token', order, fetchMock);
+      expect(result).toMatchObject({ success: false, httpStatus: 200, missingCheckoutLink: true });
+    },
+  );
+
+  it('preserves the provider rejection returned with HTTP 200', async () => {
+    const body = { status: '500', error: { code: 'invalid_notification_id', message: 'Notification id not found' } };
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => body });
+    const result = await submitOrderRequest('token', order, fetchMock);
+    expect(result).toEqual({ success: false, error: body, httpStatus: 200, missingCheckoutLink: false });
   });
 });
 

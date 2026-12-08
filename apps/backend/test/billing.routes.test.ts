@@ -76,6 +76,34 @@ describe('billing routes', () => {
     expect(payment?.status).toBe('PENDING');
   });
 
+  it('keeps a rejected checkout traceable in payment history without recording payment', async () => {
+    const clinic = await seedClinic();
+    const { user, password } = await seedUser({ clinicId: clinic.id, role: 'ADMIN' });
+    const { token } = await loginAs(app, user.email, password);
+    const headers = authHeader(token);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ token: 'access-token' }) })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ status: '500', error: { code: 'invalid_notification_id', message: 'Notification id not found' } }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await app.inject({ method: 'POST', url: '/billing/subscribe', headers });
+    const payment = await prisma.payment.findFirstOrThrow({ where: { clinicId: clinic.id } });
+    expect(response.statusCode).toBe(502);
+    expect(response.json().error).toContain('Notification id not found');
+    expect(response.json().error).toContain(payment.pesapalMerchantReference);
+    expect(response.json()).not.toHaveProperty('redirectUrl');
+    expect(payment.status).toBe('FAILED');
+    expect(payment.pesapalOrderTrackingId).toBeNull();
+
+    const history = await app.inject({ method: 'GET', url: '/billing/payments', headers });
+    expect(history.json().payments).toHaveLength(0);
+    expect(history.json().unsuccessful[0].reason).toContain(payment.pesapalMerchantReference);
+  });
+
   it('activates the subscription when the Pesapal IPN reports a completed payment', async () => {
     const clinic = await seedClinic();
     await seedUser({ clinicId: clinic.id, role: 'ADMIN' });

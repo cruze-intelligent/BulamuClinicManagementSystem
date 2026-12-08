@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cachePatients, countPendingMutations, flushSyncQueue, getLocalPatientById, type LocalMutation } from './local-first';
+import { cachePatients, countPendingMutations, createConsultationOffline, flushSyncQueue, getLocalPatientById, listLocalConsultations, listRejectedChanges, type LocalMutation } from './local-first';
 
 let online = false;
 const clinic = 'clinic-a';
@@ -41,6 +41,28 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('sending queued work after reconnecting', () => {
+  it('keeps a conflicting offline visit available for review without resending it', async () => {
+    const visit = await createConsultationOffline({
+      appointmentId: 'appointment', patientId: 'patient', clinicId: clinic,
+      diagnoses: [], symptoms: 'Notes from the offline device', prescriptions: [],
+    });
+    const reason = 'A different visit record already exists for this appointment.';
+    const fetcher = vi.fn(async (_url, init: RequestInit) => {
+      const { operations } = JSON.parse(String(init.body)) as { operations: LocalMutation[] };
+      return new Response(JSON.stringify({
+        success: true, applied: [], deferred: [],
+        rejected: [{ mutationId: operations[0].id, entity: 'consultation', recordId: visit.id, reason }],
+      }));
+    });
+    vi.stubGlobal('fetch', fetcher);
+    online = true;
+    expect(await flushSyncQueue()).toMatchObject({ synced: 0, pending: 0 });
+    expect(await listLocalConsultations()).toMatchObject([{ id: visit.id, symptoms: visit.symptoms, syncStatus: 'failed' }]);
+    expect(listRejectedChanges()).toMatchObject([{ recordId: visit.id, reason }]);
+    expect(await flushSyncQueue()).toMatchObject({ synced: 0, pending: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it('drains a multi-megabyte offline backlog in bounded requests instead of repeatedly receiving 413', async () => {
     const operations = Array.from({ length: 67 }, (_, i) => {
       const op = mutation(`p${i}`, { createdAt: new Date(Date.parse('2026-12-03T08:00:00Z') + i).toISOString() });

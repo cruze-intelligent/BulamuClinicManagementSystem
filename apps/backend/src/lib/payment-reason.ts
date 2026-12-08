@@ -13,12 +13,21 @@ export function paymentReason(p: {
   amount: number;
   currency: string;
   pesapalOrderTrackingId?: string | null;
+  pesapalMerchantReference?: string | null;
   rawCallback?: unknown;
 }): string | null {
   if (p.status === 'REVERSED') return 'Pesapal reversed this payment (a refund or a chargeback).';
   if (p.status !== 'FAILED') return null;
 
-  if (!p.pesapalOrderTrackingId) return 'Pesapal could not open the payment page, so nothing was charged. Try again.';
+  if (!p.pesapalOrderTrackingId) {
+    const checkout = p.rawCallback && typeof p.rawCallback === 'object' && 'checkoutFailure' in p.rawCallback
+      ? p.rawCallback.checkoutFailure : null;
+    if (checkout === 'no-link' || checkout === 'rejected') {
+      const reference = p.pesapalMerchantReference ? ` Give Bulamu support reference ${p.pesapalMerchantReference} if this keeps happening.` : '';
+      return (checkout === 'no-link' ? 'Pesapal did not return a usable payment link.' : 'Pesapal did not accept the checkout request.') + reference;
+    }
+    return 'Pesapal could not open the payment page, so nothing was charged. Try again.';
+  }
 
   const checked = (p.rawCallback && typeof p.rawCallback === 'object' ? p.rawCallback : {}) as Checked;
   if (Number(checked.statusCode) === 1) {

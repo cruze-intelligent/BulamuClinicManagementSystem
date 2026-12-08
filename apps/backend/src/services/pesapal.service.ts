@@ -68,9 +68,7 @@ export function describePesapalError(error: any): string {
     nested?.error_type ? `type: ${nested.error_type}` : undefined,
     error.message,
   ].filter(Boolean);
-  if (parts.length > 0) return parts.join(' - ');
-  const raw = JSON.stringify(error);
-  return raw === '{}' ? 'no details were returned' : raw.slice(0, 200);
+  return parts.length > 0 ? parts.join(' - ').slice(0, 250) : 'no details were returned';
 }
 
 export type PesapalOrderRequest = {
@@ -83,12 +81,16 @@ export type PesapalOrderRequest = {
   billing: { emailAddress: string; phoneNumber?: string; firstName: string; lastName: string };
 };
 
+type PesapalOrderResult =
+  | { success: true; orderTrackingId: string; redirectUrl: string }
+  | { success: false; error: unknown; httpStatus: number; missingCheckoutLink: boolean };
+
 export async function submitOrderRequest(
   token: string,
   order: PesapalOrderRequest,
   fetchImpl: FetchLike = fetch as unknown as FetchLike,
   baseUrl: string = getPesapalBaseUrl()
-): Promise<{ success: boolean; orderTrackingId?: string; redirectUrl?: string; error?: any }> {
+): Promise<PesapalOrderResult> {
   const response = await fetchImpl(`${baseUrl}/api/Transactions/SubmitOrderRequest`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: `Bearer ${token}` },
@@ -107,11 +109,16 @@ export async function submitOrderRequest(
       },
     }),
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || !body.order_tracking_id) {
-    return { success: false, error: body };
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.error || typeof body?.order_tracking_id !== 'string' || !body.order_tracking_id.trim()) {
+    return { success: false, error: body, httpStatus: response.status, missingCheckoutLink: false };
   }
-  return { success: true, orderTrackingId: body.order_tracking_id, redirectUrl: body.redirect_url };
+  const redirect = typeof body.redirect_url === 'string' ? URL.parse(body.redirect_url) : null;
+  if (redirect?.protocol !== 'https:' || redirect.username || redirect.password ||
+    !(redirect.hostname === 'pesapal.com' || redirect.hostname.endsWith('.pesapal.com'))) {
+    return { success: false, error: body, httpStatus: response.status, missingCheckoutLink: true };
+  }
+  return { success: true, orderTrackingId: body.order_tracking_id, redirectUrl: redirect.href };
 }
 
 export type PesapalTransactionStatus = {

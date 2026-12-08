@@ -29,6 +29,7 @@ function deviceTime(value: unknown, now: Date = new Date()): Date {
 }
 
 const DEPENDENCY_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
+const VISIT_ALREADY_RECORDED = 'A different visit record already exists for this appointment. Review the copy saved on this device against the recorded visit before making changes.';
 
 /**
  * What each kind of change depends on comes first: a patient before their
@@ -246,7 +247,10 @@ export async function syncRoutes(fastify: FastifyInstance) {
             }
           }
         } else if (entity === 'consultation') {
-          const appointment = await prisma.appointment.findUnique({ where: { id: payload.appointmentId } });
+          const appointment = await prisma.appointment.findUnique({
+            where: { id: payload.appointmentId },
+            include: { consultation: { select: { id: true } } },
+          });
           if (!appointment || (!isSuperAdmin && appointment.clinicId !== authUser.clinicId)) {
             reject(`Rejected consultation mutation ${mutationId}: appointment out of scope`);
             continue;
@@ -261,11 +265,22 @@ export async function syncRoutes(fastify: FastifyInstance) {
             reject(`Rejected consultation mutation ${mutationId}: record belongs to another patient`);
             continue;
           }
+          if (existing && existing.appointmentId !== appointment.id) {
+            reject(`Rejected consultation mutation ${mutationId}: record belongs to another appointment`);
+            continue;
+          }
 
           if (action === 'delete') {
             if (!existing || existing.deletedAt) continue;
             record = await prisma.consultation.update({ where: { id: payload.id }, data: { deletedAt: new Date() } });
           } else {
+            // Different IDs can be independent clinical entries, not an edit.
+            // Keep the recorded visit and let the clinician review the offline
+            // copy rather than silently overwriting notes, orders or billing.
+            if (appointment.consultation && appointment.consultation.id !== payload.id) {
+              reject(`Rejected consultation mutation ${mutationId}: ${VISIT_ALREADY_RECORDED}`);
+              continue;
+            }
             if (existing) {
               const stale = await recordConflictIfStale({
                 entity: 'Consultation', recordId: payload.id, clinicId: appointment.clinicId, mutationId,
@@ -678,8 +693,15 @@ export async function syncRoutes(fastify: FastifyInstance) {
           applied.push({ mutationId, entity, record });
         }
       } catch (err: any) {
-        threw = true;
-        fastify.log.error(`Failed to process mutation ${op.id}: ${err.message}`);
+        // A visit may have been created on another device after the lookup.
+        // That is the same reviewable conflict, not a temporary server error.
+        if (op.entity === 'consultation' && err instanceof Prisma.PrismaClientKnownRequestError &&
+          err.code === 'P2002' && Array.isArray(err.meta?.target) && err.meta.target.includes('appointmentId')) {
+          reject(`Rejected consultation mutation ${op.id}: ${VISIT_ALREADY_RECORDED}`);
+        } else {
+          threw = true;
+          fastify.log.error(`Failed to process mutation ${op.id}: ${err.message}`);
+        }
       } finally {
         const mutationId = typeof op?.id === 'string' ? op.id : null;
         if (mutationId && !threw && !applied.some((a) => a.mutationId === mutationId)) {

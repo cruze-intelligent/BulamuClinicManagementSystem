@@ -241,7 +241,7 @@ export default function BillingPage() {
                 </div>
               )}
 
-              {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+              {error && <p role="alert" className="mt-4 break-words text-sm text-red-600 dark:text-red-300">{error}</p>}
 
               {subscription.status !== 'CANCELLED' && (
                 <Button className="mt-6 w-full" onClick={handleSubscribe} disabled={subscribing}>
