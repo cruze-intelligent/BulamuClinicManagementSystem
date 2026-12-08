@@ -27,6 +27,15 @@ describe('the waiting queue', () => {
     expect(waitingText(at(9, 0), now)).toBe('Arrived 09:00 - waiting 1 h');
   });
 
+  it('keeps checked-in patients for a full 24 hours across midnight, then expires only their queue entry', () => {
+    const arrivedAt = new Date('2026-11-17T23:30:00+03:00');
+    const entry = appt('overnight', { checkedInAt: arrivedAt.toISOString() });
+    expect(waitingQueue([entry], new Date(arrivedAt.getTime() + 23 * 60 * 60 * 1000))).toHaveLength(1);
+    expect(waitingQueue([entry], new Date(arrivedAt.getTime() + 24 * 60 * 60 * 1000))).toHaveLength(0);
+    // Queue expiry is a view filter; the appointment itself remains unchanged.
+    expect(entry.status).toBe('SCHEDULED');
+  });
+
   it('lets a patient go once seen, even when the visit was recorded on another entry', () => {
     const list = [
       // Waiting in OPD since 08:30; the clinician recorded the visit outside the queue at 09:10 (a walk-in entry).

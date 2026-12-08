@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import Link from 'next/link';
 import { WaitingRoom } from '@/components/waiting-room';
+import { NotSavedChanges } from '@/components/not-saved-changes';
 import {
   listLocalAppointments,
   cacheAppointments,
@@ -165,6 +166,7 @@ export default function AppointmentsPage() {
 
         {/* Reception checks patients in here as they arrive, and adds walk-ins. */}
         <WaitingRoom />
+        <NotSavedChanges />
 
         {requests.length > 0 && (
           <Card className="p-4 mb-6 border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
@@ -222,9 +224,14 @@ export default function AppointmentsPage() {
                     <div className="flex items-center gap-2">
                       <h3 className="font-semibold text-slate-800 dark:text-slate-200">{apt.patient?.name || 'Patient'}</h3>
                       {apt.syncStatus === 'pending' && (
-                        <span className="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-medium">
-                          Pending Sync
+                        <span role="status" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          {apt.status === 'COMPLETED' ? 'Completion saving' : 'Change syncing'}
                         </span>
+                      )}
+                      {apt.syncStatus === 'failed' && (
+                        <Link href="/sync-activity" className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-800 underline">
+                          {apt.status === 'COMPLETED' ? 'Completion not saved' : 'Change not saved'}
+                        </Link>
                       )}
                     </div>
                     <p className="text-sm text-slate-500 dark:text-slate-400">

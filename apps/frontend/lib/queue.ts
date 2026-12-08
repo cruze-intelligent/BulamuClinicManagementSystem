@@ -1,6 +1,6 @@
 import { formatTime, kampalaDay, serverNow } from './time';
 
-// The waiting queue: patients who have arrived today and not yet been seen,
+// The waiting queue: patients who have arrived in the last 24 hours and not yet been seen,
 // first come, first seen. Arrival is when reception checked them in (or added
 // them as a walk-in); being seen is a visit recorded for the appointment.
 
@@ -19,7 +19,10 @@ export type QueueAppointment = {
   doctorId?: string;
 };
 
-// "Today" is the Kampala day, whatever time zone the device is set to.
+const WAITING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+// Appointment bookings use the Kampala calendar day. Once checked in, however,
+// a patient's waiting time runs for 24 hours from arrival, even across midnight.
 const sameDay = (a: Date, b: Date) => kampalaDay(a) === kampalaDay(b);
 
 const sameUnit = (a: QueueAppointment, b: QueueAppointment) => !a.departmentId || !b.departmentId || a.departmentId === b.departmentId;
@@ -38,10 +41,15 @@ export function seenSinceArriving<T extends QueueAppointment>(entry: T, appointm
     && seenAt(other) >= arrived && sameDay(new Date(seenAt(other)), new Date(arrived)));
 }
 
-/** Today's arrivals not yet seen, in the order they arrived - those here and those stepped out. */
-function arrivedToday<T extends QueueAppointment>(appointments: T[], now: Date): T[] {
+/** Arrivals not yet seen, for 24 hours after check-in - those here and those stepped out. */
+function arrivedWithinWindow<T extends QueueAppointment>(appointments: T[], now: Date): T[] {
   return appointments
-    .filter((a) => a.status === 'SCHEDULED' && a.checkedInAt && sameDay(new Date(a.checkedInAt), now) && !seenSinceArriving(a, appointments))
+    .filter((a) => {
+      if (a.status !== 'SCHEDULED' || !a.checkedInAt || seenSinceArriving(a, appointments)) return false;
+      const arrivedAt = new Date(a.checkedInAt).getTime();
+      const age = now.getTime() - arrivedAt;
+      return Number.isFinite(arrivedAt) && age >= 0 && age < WAITING_WINDOW_MS;
+    })
     .sort((a, b) => new Date(a.checkedInAt!).getTime() - new Date(b.checkedInAt!).getTime());
 }
 
@@ -58,14 +66,14 @@ export function openVisitToday<T extends QueueAppointment>(appointments: T[], pa
   return open[0] ?? null;
 }
 
-/** Today's arrivals still waiting, in the order they arrived. */
+/** Arrivals from the last 24 hours still waiting, in the order they arrived. */
 export function waitingQueue<T extends QueueAppointment>(appointments: T[], now: Date = serverNow()): T[] {
-  return arrivedToday(appointments, now).filter((a) => !a.awayAt);
+  return arrivedWithinWindow(appointments, now).filter((a) => !a.awayAt);
 }
 
 /** Those who stepped out for a while: back in their place, by arrival time, when they return. */
 export function steppedOut<T extends QueueAppointment>(appointments: T[], now: Date = serverNow()): T[] {
-  return arrivedToday(appointments, now).filter((a) => !!a.awayAt);
+  return arrivedWithinWindow(appointments, now).filter((a) => !!a.awayAt);
 }
 
 /** Today's appointments that are booked but have not arrived yet - reception checks them in. */

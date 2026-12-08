@@ -6,6 +6,10 @@ const local = vi.hoisted(() => ({
   patients: [] as any[],
   updateAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
   createAppointmentOffline: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
+  flushSyncQueue: vi.fn<() => Promise<object>>(async () => {
+    local.appointments = local.appointments.map((appointment) => ({ ...appointment, syncStatus: 'synced' }));
+    return { synced: 1, pending: 0 };
+  }),
 }));
 vi.mock('@/lib/local-first', () => ({
   getCurrentClinicId: () => 'c1',
@@ -15,6 +19,7 @@ vi.mock('@/lib/local-first', () => ({
   subscribeToLocalChanges: () => () => {},
   updateAppointmentOffline: local.updateAppointmentOffline,
   createAppointmentOffline: local.createAppointmentOffline,
+  flushSyncQueue: local.flushSyncQueue,
 }));
 vi.mock('@/lib/useAuth', () => ({ useAuth: () => ({ hasRole: (...roles: string[]) => roles.includes('DOCTOR') || roles.includes('STAFF') }) }));
 
@@ -151,5 +156,34 @@ describe('leaving the waiting queue', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(local.updateAppointmentOffline).toHaveBeenCalledTimes(3));
     expect(local.updateAppointmentOffline.mock.calls[2]).toEqual([expect.objectContaining({ id: 'a1' }), { checkedInAt: null, awayAt: null }]);
+  });
+});
+
+describe('test-only arrivals and waiting-list sync', () => {
+  it('finishes a test-only visit without creating a consultation or deleting its appointment', async () => {
+    local.patients = [{ id: 'p1', name: 'Achieng Mary', phone: '0700', clinicId: 'c1' }];
+    local.appointments = [{ id: 'a1', patientId: 'p1', status: 'SCHEDULED', date: today, time: '09:00', checkedInAt: minutesAgo(20) }];
+    render(<WaitingRoom />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish test-only visit for Achieng Mary' }));
+    const confirm = screen.getByRole('alertdialog', { name: 'Finish test-only visit for Achieng Mary' });
+    expect(within(confirm).getByText(/No diagnosis or consultation note will be added/)).toBeTruthy();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Finish visit' }));
+
+    await waitFor(() => expect(local.updateAppointmentOffline).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'a1' }),
+      { status: 'COMPLETED', awayAt: null },
+    ));
+  });
+
+  it('offers an explicit retry when waiting-list changes are pending and confirms when they sync', async () => {
+    local.patients = [{ id: 'p1', name: 'Achieng Mary', phone: '0700', clinicId: 'c1' }];
+    local.appointments = [{ id: 'a1', patientId: 'p1', status: 'SCHEDULED', date: today, time: '09:00', checkedInAt: minutesAgo(20), syncStatus: 'pending' }];
+    render(<WaitingRoom />);
+
+    expect(await screen.findByText('Waiting-list change pending sync')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sync queue updates' }));
+    expect(await screen.findByText('Waiting-list changes synced.')).toBeTruthy();
+    expect(local.flushSyncQueue).toHaveBeenCalledTimes(1);
   });
 });
