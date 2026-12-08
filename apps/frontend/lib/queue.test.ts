@@ -13,11 +13,12 @@ describe('the waiting queue', () => {
       appt('late', { checkedInAt: at(9, 40) }),
       appt('early', { checkedInAt: at(8, 5) }),
       appt('seen', { checkedInAt: at(7, 50), status: 'COMPLETED' }),
-      appt('yesterday', { checkedInAt: at(16, 0, 16) }),
+      appt('overnight', { checkedInAt: at(16, 0, 16) }),
+      appt('expired', { checkedInAt: at(16, 0, 15) }),
       appt('not-arrived', {}),
       appt('middle', { checkedInAt: at(9, 0) }),
     ];
-    expect(waitingQueue(list, now).map((a) => a.id)).toEqual(['early', 'middle', 'late']);
+    expect(waitingQueue(list, now).map((a) => a.id)).toEqual(['overnight', 'early', 'middle', 'late']);
     expect(expectedToday(list, now).map((a) => a.id)).toEqual(['not-arrived']);
   });
 
