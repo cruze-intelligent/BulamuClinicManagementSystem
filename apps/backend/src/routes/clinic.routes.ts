@@ -8,13 +8,14 @@ import { alertOperator, deliveryNote, frontendUrl } from '../lib/operator-alerts
 import { COMPANY_NAME, bulamuLetterhead, documentDate, generateReceiptPdf, generateTableReportPdf } from '../lib/pdf';
 import { emailReportCopy } from '../lib/report-delivery';
 import { documentProducer } from '../lib/document-signer';
-import { generateFacilityCode, normalizePhoneKey, findDuplicateFacility, duplicateFacilityMessage, facilityTypeLabel, REAL_FACILITY, referralPeers } from '../lib/facility';
+import { generateFacilityCode, normalizePhoneKey, findDuplicateFacility, duplicateFacilityMessage, facilityTypeLabel, REAL_FACILITY, UNUSED_FACILITY, referralPeers } from '../lib/facility';
 import { buildCsv, sendCsv } from '../lib/csv';
 import bcrypt from 'bcrypt';
 import { sendRouteError } from '../lib/http-error';
 
 const TRIAL_LENGTH_MS = 14 * 24 * 60 * 60 * 1000; // 2-week free trial
 const DEFAULT_SUBSCRIPTION_AMOUNT = 100000; // UGX/month
+const UNUSED_CLEANUP_CONFLICT = 'This facility is no longer eligible for unused-facility cleanup. Refresh Analytics and review its activity before making any changes.';
 
 // The facility's administrator - the person facility emails go to.
 const facilityAdmin = (clinicId: string) =>
@@ -509,55 +510,50 @@ export async function clinicRoutes(fastify: FastifyInstance) {
 
   fastify.patch('/clinics/:id/status', { preHandler: [requireRole('SUPER_ADMIN')] }, async (request, reply) => {
     const { id } = request.params as any;
-    const { isActive } = request.body as any;
-    const reason = cleanReason((request.body as any)?.reason);
+    const { isActive, onlyIfUnused, reason: rawReason } = (request.body ?? {}) as { isActive?: boolean; onlyIfUnused?: boolean; reason?: unknown };
+    if (typeof isActive !== 'boolean') return reply.status(400).send({ error: 'Choose whether to enable or suspend the facility' });
+    const reason = cleanReason(rawReason);
 
     try {
-      const existing = await prisma.clinic.findUnique({ where: { id }, select: { isActive: true, deletedAt: true } });
-      if (!existing || existing.deletedAt) return reply.status(404).send({ error: 'Facility not found' });
+      const select = { id: true, name: true, facilityCode: true, isActive: true } as const;
+      const existing = await prisma.clinic.findFirst({ where: { id, deletedAt: null }, select });
+      if (!existing) return reply.status(404).send({ error: 'Facility not found' });
+      if (existing.isActive === isActive) return { success: true, clinic: existing };
 
-      const clinic = await prisma.clinic.update({
-        where: { id },
-        data: { isActive: Boolean(isActive) },
-        select: {
-          id: true,
-          name: true,
-          facilityCode: true,
-          isActive: true
-        }
+      const clinic = await prisma.$transaction(async (tx) => {
+        const updated = await tx.clinic.updateMany({
+          where: { ...(onlyIfUnused === true ? UNUSED_FACILITY : {}), id, deletedAt: null, isActive: existing.isActive },
+          data: { isActive },
+        });
+        if (!updated.count) return null;
+        await tx.user.updateMany({ where: { clinicId: id, role: { not: 'SUPER_ADMIN' } }, data: { isActive } });
+        return tx.clinic.findUniqueOrThrow({ where: { id }, select });
       });
+      if (!clinic) return reply.status(409).send({ error: onlyIfUnused === true ? UNUSED_CLEANUP_CONFLICT : 'Facility status changed. Refresh and try again.' });
 
-      await prisma.user.updateMany({
-        where: { clinicId: id, role: { not: 'SUPER_ADMIN' } },
-        data: { isActive: Boolean(isActive) }
-      });
-
-      // Only an actual change is announced (pressing "suspend" twice sends nothing new).
-      if (existing.isActive !== clinic.isActive) {
-        const authUser = getAuthUser(request);
-        await recordAudit({ entity: 'Clinic', recordId: id, clinicId: id, action: 'UPDATE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { isActive: clinic.isActive, ...(reason ? { reason } : {}) } });
-        void (async () => {
-          const admin = await facilityAdmin(id);
-          const result = admin
-            ? await sendMail({
-                to: admin.email,
-                subject: clinic.isActive ? `Access restored - ${clinic.name} - Bulamu` : `Access suspended - ${clinic.name} - Bulamu`,
-                html: facilityStatusEmail(clinic.name, clinic.isActive, frontendUrl('/auth/login'), { adminName: admin.name, facilityCode: clinic.facilityCode, reason }),
-              })
-            : null;
-          await alertOperator({
-            subject: `Facility ${clinic.isActive ? 'reactivated' : 'suspended'} - ${clinic.name}`,
-            heading: clinic.isActive ? 'Facility reactivated' : 'Facility suspended',
-            facts: [
-              ['Facility', clinic.name],
-              ['Facility ID', clinic.facilityCode],
-              [clinic.isActive ? 'Reactivated by' : 'Suspended by', await actorName(authUser.userId)],
-              ['Reason given', reason],
-              ['Email to the facility', deliveryNote(result)],
-            ],
-          });
-        })().catch((error) => fastify.log.error(error, 'Facility status emails failed'));
-      }
+      const authUser = getAuthUser(request);
+      await recordAudit({ entity: 'Clinic', recordId: id, clinicId: id, action: 'UPDATE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { isActive: clinic.isActive, ...(reason ? { reason } : {}) } });
+      void (async () => {
+        const admin = await facilityAdmin(id);
+        const result = admin
+          ? await sendMail({
+              to: admin.email,
+              subject: clinic.isActive ? `Access restored - ${clinic.name} - Bulamu` : `Access suspended - ${clinic.name} - Bulamu`,
+              html: facilityStatusEmail(clinic.name, clinic.isActive, frontendUrl('/auth/login'), { adminName: admin.name, facilityCode: clinic.facilityCode, reason }),
+            })
+          : null;
+        await alertOperator({
+          subject: `Facility ${clinic.isActive ? 'reactivated' : 'suspended'} - ${clinic.name}`,
+          heading: clinic.isActive ? 'Facility reactivated' : 'Facility suspended',
+          facts: [
+            ['Facility', clinic.name],
+            ['Facility ID', clinic.facilityCode],
+            [clinic.isActive ? 'Reactivated by' : 'Suspended by', await actorName(authUser.userId)],
+            ['Reason given', reason],
+            ['Email to the facility', deliveryNote(result)],
+          ],
+        });
+      })().catch((error) => fastify.log.error(error, 'Facility status emails failed'));
 
       return { success: true, clinic };
     } catch (error: any) {
@@ -572,8 +568,10 @@ export async function clinicRoutes(fastify: FastifyInstance) {
   // confirmation, same pattern as GitHub's "delete this repository".
   fastify.delete('/clinics/:id', { preHandler: [requireRole('SUPER_ADMIN')] }, async (request, reply) => {
     const { id } = request.params as any;
-    const { confirmName, notifyFacility } = request.body as any;
-    const reason = cleanReason((request.body as any)?.reason);
+    const { confirmName, notifyFacility, onlyIfUnused, reason: rawReason } = (request.body ?? {}) as {
+      confirmName?: string; notifyFacility?: boolean; onlyIfUnused?: boolean; reason?: unknown;
+    };
+    const reason = cleanReason(rawReason);
 
     try {
       const clinic = await prisma.clinic.findUnique({
@@ -589,14 +587,20 @@ export async function clinicRoutes(fastify: FastifyInstance) {
       }
 
       const authUser = getAuthUser(request);
-      await prisma.$transaction([
-        prisma.personalNote.deleteMany({ where: { user: { is: { clinicId: id } } } }),
-        prisma.clinic.update({
-          where: { id },
+      const deleted = await prisma.$transaction(async (tx) => {
+        const updated = await tx.clinic.updateMany({
+          where: {
+            ...(onlyIfUnused === true ? UNUSED_FACILITY : { users: { none: { role: 'SUPER_ADMIN' } } }),
+            id, name: confirmName, deletedAt: null,
+          },
           data: { deletedAt: new Date(), deletedBy: authUser.userId, isActive: false },
-        }),
-        prisma.user.updateMany({ where: { clinicId: id }, data: { isActive: false } }),
-      ]);
+        });
+        if (!updated.count) return false;
+        await tx.personalNote.deleteMany({ where: { user: { is: { clinicId: id } } } });
+        await tx.user.updateMany({ where: { clinicId: id }, data: { isActive: false } });
+        return true;
+      });
+      if (!deleted) return reply.status(409).send({ error: onlyIfUnused === true ? UNUSED_CLEANUP_CONFLICT : 'Facility details changed. Refresh and try again.' });
 
       await recordAudit({ entity: 'Clinic', recordId: id, clinicId: id, action: 'DELETE', actorUserId: authUser.userId, actorRole: authUser.role, metadata: { name: clinic.name, facilityCode: clinic.facilityCode, ...(reason ? { reason } : {}) } });
 

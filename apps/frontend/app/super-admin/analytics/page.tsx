@@ -16,6 +16,7 @@ import { roleLabel } from '@/lib/role-labels';
 import { BarList, ShareRow, StatTile, TimeSeriesChart } from '@/components/analytics-charts';
 import { FacilityDetailsModal } from '@/components/facility-details-modal';
 import { SystemHealthPanel } from '@/components/system-health-panel';
+import { type UnusedFacilityAction, UnusedFacilityActionForm } from '@/components/unused-facility-action';
 import {
   ENGAGEMENT_LABELS, Point, compactNumber, engagementRank, formatNumber, formatPercent, humanize, timeAgo,
 } from '@/lib/analytics-format';
@@ -26,6 +27,7 @@ const API = process.env.NEXT_PUBLIC_API_URL;
 type Facility = {
   id: string; facilityCode: string; name: string; facilityType: string; district: string | null;
   engagement: string; lastActivityAt: string | null; registeredAt: string; suspended: boolean;
+  eligibleForUnusedCleanup: boolean;
   subscription: { status: string; plan: string } | null;
   staffAccounts: number; activeStaffInPeriod: number; patients: number; newPatientsInPeriod: number; consultationsInPeriod: number;
 };
@@ -97,6 +99,8 @@ export default function SuperAdminAnalyticsPage() {
   const [facilityFilter, setFacilityFilter] = useState('ALL');
   const [facilitySearch, setFacilitySearch] = useState('');
   const [facilitySort, setFacilitySort] = useState<'engagement' | 'name' | 'patients' | 'consultations'>('engagement');
+  const [facilityAction, setFacilityAction] = useState<UnusedFacilityAction | null>(null);
+  const [facilityActionNotice, setFacilityActionNotice] = useState('');
 
   // Users directory
   const [users, setUsers] = useState<{ rows: StaffRow[]; total: number }>({ rows: [], total: 0 });
@@ -172,7 +176,12 @@ export default function SuperAdminAnalyticsPage() {
     if (!data) return [];
     const q = facilitySearch.trim().toLowerCase();
     return data.facilities
-      .filter((f) => (facilityFilter === 'ALL' || f.engagement === facilityFilter) && (!q || `${f.name} ${f.facilityCode} ${f.district ?? ''}`.toLowerCase().includes(q)))
+      .filter((f) => {
+        const matchesFilter = facilityFilter === 'ALL' || f.engagement === facilityFilter
+          || (facilityFilter === 'UNUSED_CLEANUP' && f.eligibleForUnusedCleanup)
+          || (facilityFilter === 'SUSPENDED' && f.suspended);
+        return matchesFilter && (!q || `${f.name} ${f.facilityCode} ${f.district ?? ''}`.toLowerCase().includes(q));
+      })
       .sort((a, b) =>
         facilitySort === 'name' ? a.name.localeCompare(b.name)
         : facilitySort === 'patients' ? b.patients - a.patients
@@ -280,7 +289,7 @@ export default function SuperAdminAnalyticsPage() {
           {tab === 'Overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <StatTile label="Facilities" value={formatNumber(h.facilities.approved)} hint={`${h.facilities.pending} awaiting approval${h.facilities.suspended ? `, ${h.facilities.suspended} suspended` : ''}`} />
+                <StatTile label="Active facilities (7 days)" value={formatNumber(h.facilities.active)} hint={`Of ${formatNumber(h.facilities.approved)} approved · ${formatNumber(h.facilities.suspended)} suspended`} />
                 <StatTile label="Staff active this week" value={formatNumber(h.staff.activeThisWeek)} hint={`of ${formatNumber(h.staff.activeAccounts)} accounts`} />
                 <StatTile label="Patients" value={formatNumber(h.patients.total)} change={h.patients.newChange} hint={`+${formatNumber(h.patients.new)} new`} />
                 <StatTile label="Consultations" value={formatNumber(h.consultations.count)} change={h.consultations.change} hint={`last ${data.period.days} days`} />
@@ -325,7 +334,7 @@ export default function SuperAdminAnalyticsPage() {
               <Card className="p-4 gap-4">
                 <h3 className="text-sm font-medium">Feature adoption (last {data.period.days} days)</h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
-                  <ShareRow label="Facilities recording patients" count={data.adoption.facilitiesRecording.count} of={data.adoption.facilitiesRecording.of} />
+                  <ShareRow label="Facilities recording care" count={data.adoption.facilitiesRecording.count} of={data.adoption.facilitiesRecording.of} />
                   <ShareRow label="Consultations with a coded (ICD-10) diagnosis" count={data.adoption.codedDiagnoses.consultations} of={data.adoption.codedDiagnoses.of} />
                   <ShareRow label="Patients with an allergy record" count={data.adoption.allergiesRecorded.patients} of={data.adoption.allergiesRecorded.of} />
                   <ShareRow label="Prescriptions dispensed" count={data.adoption.prescriptions.dispensed} of={data.adoption.prescriptions.written} detail="of prescriptions written in the period" />
@@ -363,6 +372,8 @@ export default function SuperAdminAnalyticsPage() {
                 <Select className="w-auto" aria-label="Filter by engagement" value={facilityFilter} onChange={(e) => setFacilityFilter(e.target.value)}>
                   <option value="ALL">All engagement</option>
                   {Object.entries(ENGAGEMENT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  <option value="UNUSED_CLEANUP">Unused — eligible for cleanup</option>
+                  <option value="SUSPENDED">Suspended</option>
                 </Select>
                 <Select className="w-auto" aria-label="Sort facilities" value={facilitySort} onChange={(e) => setFacilitySort(e.target.value as typeof facilitySort)}>
                   <option value="engagement">Sort: engagement</option>
@@ -376,6 +387,15 @@ export default function SuperAdminAnalyticsPage() {
                   </Button>
                 </div>
               </div>
+              {facilityActionNotice && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{facilityActionNotice}</p>}
+              {facilityAction && (
+                <UnusedFacilityActionForm action={facilityAction} onCancel={() => setFacilityAction(null)} onSaved={(message) => {
+                  setFacilityActionNotice(message);
+                  setFacilityAction(null);
+                  setLoading(true);
+                  setReloadKey((key) => key + 1);
+                }} />
+              )}
               <Card className="p-0 overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-xs text-muted-foreground border-b">
@@ -395,6 +415,20 @@ export default function SuperAdminAnalyticsPage() {
                         <td className="p-3">
                           <button className="text-left font-medium underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); setDetailsId(f.id); }}>{f.name}</button>
                           <div className="text-xs text-muted-foreground">{facilityTypeLabel(f.facilityType)} · {f.district ?? 'No district'} · {f.facilityCode}</div>
+                          {f.eligibleForUnusedCleanup && (
+                            <div className="mt-2 flex flex-wrap gap-2" onClick={(event) => event.stopPropagation()}>
+                              {!f.suspended && (
+                                <Button size="sm" variant="outline" aria-label={`Suspend ${f.name}`} disabled={loading || !!error || !!facilityAction}
+                                  onClick={() => { setFacilityActionNotice(''); setFacilityAction({ kind: 'suspend', facility: f }); }}>
+                                  Suspend
+                                </Button>
+                              )}
+                              <Button size="sm" variant="outline" className="text-destructive" aria-label={`Delete ${f.name}`} disabled={loading || !!error || !!facilityAction}
+                                onClick={() => { setFacilityActionNotice(''); setFacilityAction({ kind: 'delete', facility: f }); }}>
+                                Delete
+                              </Button>
+                            </div>
+                          )}
                         </td>
                         <td className="p-3"><EngagementBadge status={f.engagement} />{f.suspended && <div className="text-xs text-muted-foreground">Suspended</div>}</td>
                         <td className="p-3 text-muted-foreground">{timeAgo(f.lastActivityAt)}</td>
@@ -408,7 +442,7 @@ export default function SuperAdminAnalyticsPage() {
                   </tbody>
                 </table>
               </Card>
-              <p className="text-xs text-muted-foreground">Engagement: Active = something recorded in the last 7 days; Quiet = 8-30 days; Dormant = over 30 days; Never used = registered over 14 days ago with nothing recorded. Click a row for the facility's details.</p>
+              <p className="text-xs text-muted-foreground">Active: recorded activity in the last 7 days. Quiet: over 7 and up to 30 days. Dormant: over 30 days. New and Never used both have no recorded activity; New is within 7 days of registration. Cleanup requires no recorded staff use, patient work, or paid subscription history.</p>
             </div>
           )}
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { systemReport } from '@/test-fixtures/system-report';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
@@ -50,4 +50,44 @@ describe('independent super-admin sections', () => {
     expect(await screen.findByText('Test Nurse')).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+});
+
+it('filters unused facilities, confirms changes inline and reloads the facility list', async () => {
+  const unused = {
+    id: 'unused-1', name: 'Unused Clinic', facilityCode: 'UNUSED', facilityType: 'CLINIC', district: null,
+    engagement: 'NEVER_USED', lastActivityAt: null, eligibleForUnusedCleanup: true, suspended: false,
+    staffAccounts: 1, activeStaffInPeriod: 0, patients: 0, newPatientsInPeriod: 0, consultationsInPeriod: 0, subscription: null,
+  };
+  const used = { ...unused, id: 'used-1', name: 'Used Clinic', engagement: 'DORMANT', eligibleForUnusedCleanup: false };
+  let facilities = [unused, used];
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') facilities = [{ ...unused, suspended: true, staffAccounts: 0 }, used];
+    if (init?.method === 'DELETE') facilities = [used];
+    return { ok: true, json: async () => ({ success: true, analytics: { headline: { facilities: {} }, facilities } }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<AnalyticsPage />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Facilities' }));
+  expect(await screen.findByRole('button', { name: 'Used Clinic' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Delete Used Clinic' })).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('Filter by engagement'), { target: { value: 'UNUSED_CLEANUP' } });
+  expect(screen.queryByRole('button', { name: 'Used Clinic' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Suspend Unused Clinic' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm suspension' }));
+  expect(await screen.findByText('Unused Clinic was suspended.')).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Suspend Unused Clinic' })).not.toBeInTheDocument());
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/clinics\/unused-1\/status$/), expect.objectContaining({
+    method: 'PATCH', body: JSON.stringify({ onlyIfUnused: true, isActive: false }),
+  }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Unused Clinic' }));
+  expect(screen.getByRole('button', { name: 'Confirm deletion' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Type the exact facility name to confirm'), { target: { value: 'Unused Clinic' } });
+  fireEvent.click(screen.getByLabelText('Email the facility administrator'));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm deletion' }));
+  expect(await screen.findByText('No facilities match.')).toBeVisible();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/clinics\/unused-1$/), expect.objectContaining({
+    method: 'DELETE', body: JSON.stringify({ onlyIfUnused: true, confirmName: 'Unused Clinic', notifyFacility: false }),
+  }));
 });

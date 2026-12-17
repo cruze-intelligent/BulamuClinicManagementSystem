@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 
 // The platform operator's own account (e.g. "Bulamu HQ") is a Clinic row only
@@ -6,6 +7,32 @@ import { prisma } from './prisma';
 // no SUPER_ADMIN accounts, has not been deleted and is not a demonstration
 // facility (see demo-facility.ts).
 export const REAL_FACILITY = { deletedAt: null, isDemo: false, users: { none: { role: 'SUPER_ADMIN' as const } } };
+
+// For cleanup from Analytics, absence of recent activity alone isn't enough.
+// Count retained patient records too, and don't treat a trial receipt as a payment.
+export const UNUSED_FACILITY = {
+  ...REAL_FACILITY,
+  registrationStatus: 'APPROVED',
+  users: {
+    none: {
+      OR: [
+        { role: 'SUPER_ADMIN' },
+        { lastLoginAt: { not: null } },
+        { lastSeenAt: { not: null } },
+        { activityDays: { some: {} } },
+      ],
+    },
+  },
+  patients: { none: {} },
+  appointmentRequests: { none: {} },
+  createdPatientAccounts: { none: {} },
+  documents: { none: {} },
+  admissions: { none: {} },
+  imagingRequests: { none: {} },
+  patientPayments: { none: {} },
+  expenses: { none: {} },
+  payments: { none: { amount: { gt: 0 }, status: { in: ['COMPLETED', 'REVERSED'] } } },
+} satisfies Prisma.ClinicWhereInput;
 
 /**
  * The facilities another facility may see and refer to. Live and demo data

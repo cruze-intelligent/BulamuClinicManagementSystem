@@ -2,7 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
 import { storageSummary } from './storage';
 import { eastAfricaDay } from './usage-tracking';
-import { REAL_FACILITY } from './facility';
+import { REAL_FACILITY, UNUSED_FACILITY } from './facility';
 
 /**
  * Platform analytics for the super admin.
@@ -236,14 +236,13 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
   ]);
 
   // --- facilities -----------------------------------------------------------
-  const facilityCounts = { approved: 0, active: 0, suspended: 0, pending: 0, rejected: 0 };
+  const facilityCounts = { approved: 0, suspended: 0, pending: 0, rejected: 0 };
   for (const row of clinicsByStatus) {
     if (row.registrationStatus === 'PENDING') facilityCounts.pending += row._count;
     else if (row.registrationStatus === 'REJECTED') facilityCounts.rejected += row._count;
     else {
       facilityCounts.approved += row._count;
-      if (row.isActive) facilityCounts.active += row._count;
-      else facilityCounts.suspended += row._count;
+      if (!row.isActive) facilityCounts.suspended += row._count;
     }
   }
 
@@ -256,10 +255,10 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
 
   // --- per-facility engagement ---------------------------------------------
   const facilities = await facilityEngagement(range, now);
-  // In analytics, "active" means an enabled facility with recorded activity
-  // in the last seven days; facilities with quiet or dormant engagement are
-  // listed separately and do not inflate the active figure.
-  facilityCounts.active = facilities.filter((facility) => !facility.suspended && facility.engagement === 'ACTIVE').length;
+  const enabledFacilities = facilities.filter((facility) => !facility.suspended);
+  const active = enabledFacilities.filter((facility) => facility.engagement === 'ACTIVE').length;
+  const quietOrDormant = enabledFacilities.filter((facility) => facility.engagement === 'QUIET' || facility.engagement === 'DORMANT').length;
+  const noRecordedActivity = enabledFacilities.length - active - quietOrDormant;
 
   // --- adoption, security, activity volumes --------------------------------
   const [
@@ -297,7 +296,10 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
   ]);
 
   const outcome = (o: string) => loginBreakdown.find((l) => l.outcome === o)?._count ?? 0;
-  const activatedFacilities = facilities.filter((f) => f.consultationsInPeriod > 0).length;
+  // Removing an unused registration from the operating cohort shouldn't erase
+  // activity from a facility that was used before it was suspended.
+  const facilitiesForAdoption = facilities.filter((facility) => !facility.suspended || !facility.eligibleForUnusedCleanup);
+  const activatedFacilities = facilitiesForAdoption.filter((f) => f.consultationsInPeriod > 0).length;
   const dailyActiveAvg = activeSeries.length ? sum(activeSeries) / activeSeries.length : 0;
 
   const topDistricts = [...districtCounts]
@@ -311,7 +313,7 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
     period: { days, from: range.fromDay, to: range.toDay },
 
     headline: {
-      facilities: { ...facilityCounts, new: registrationsCount, newChange: changeFrom(registrationsCount, registrationsPrev) },
+      facilities: { ...facilityCounts, active, quietOrDormant, noRecordedActivity, new: registrationsCount, newChange: changeFrom(registrationsCount, registrationsPrev) },
       staff: {
         total: staffTotal,
         activeAccounts: staffByRole.reduce((a, r) => a + r._count, 0),
@@ -358,7 +360,7 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
     },
 
     adoption: {
-      facilitiesRecording: { count: activatedFacilities, of: facilityCounts.approved },
+      facilitiesRecording: { count: activatedFacilities, of: facilitiesForAdoption.length },
       prescriptions: { written: prescriptionsWritten, dispensed: prescriptionsDispensed, dispensedShare: ratio(prescriptionsDispensed, prescriptionsWritten) },
       allergiesRecorded: { patients: patientsWithAllergyRecord, of: patientsTotal, share: ratio(patientsWithAllergyRecord, patientsTotal) },
       codedDiagnoses: { consultations: coded[0]?.coded ?? 0, of: coded[0]?.total ?? 0, share: ratio(coded[0]?.coded ?? 0, coded[0]?.total ?? 0) },
@@ -384,7 +386,7 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
 
 /** One row per approved facility, with how much it is being used. */
 export async function facilityEngagement(range: Range, now: Date = new Date()) {
-  const [clinics, staffPerClinic, activePerClinic, patientsPerClinic, newPatientsPerClinic, consultsPerClinic, lastSeen, lastConsult, lastPatient] = await Promise.all([
+  const [clinics, staffPerClinic, activePerClinic, patientsPerClinic, newPatientsPerClinic, consultsPerClinic, lastStaffActivity, lastConsult, lastPatient, unused] = await Promise.all([
     prisma.clinic.findMany({
       where: { ...realFacility, registrationStatus: 'APPROVED' },
       select: {
@@ -408,20 +410,27 @@ export async function facilityEngagement(range: Range, now: Date = new Date()) {
       WHERE c."deletedAt" IS NULL AND c."createdAt" >= ${range.fromTs} AND c."createdAt" < ${range.toTs}
       GROUP BY 1
     `),
-    prisma.user.groupBy({ by: ['clinicId'], where: { role: { not: 'SUPER_ADMIN' }, lastSeenAt: { lte: now } }, _max: { lastSeenAt: true } }),
+    prisma.$queryRaw<Array<{ clinicId: string; at: Date | null }>>(Prisma.sql`
+      SELECT u."clinicId", greatest(
+        max(u."lastSeenAt") FILTER (WHERE u."lastSeenAt" <= ${now}),
+        max(u."lastLoginAt") FILTER (WHERE u."lastLoginAt" <= ${now})
+      ) AS at FROM "User" u WHERE ${staffOnly} GROUP BY 1
+    `),
     prisma.$queryRaw<Array<{ clinicId: string; at: Date }>>(Prisma.sql`
       SELECT ap."clinicId", max(c."createdAt") AS at
       FROM "Consultation" c JOIN "Appointment" ap ON ap."id" = c."appointmentId" WHERE c."deletedAt" IS NULL AND c."createdAt" <= ${now} GROUP BY 1
     `),
-    prisma.patient.groupBy({ by: ['clinicId'], where: { deletedAt: null, createdAt: { lte: now } }, _max: { createdAt: true } }),
+    prisma.patient.groupBy({ by: ['clinicId'], where: { createdAt: { lte: now } }, _max: { createdAt: true } }),
+    prisma.clinic.findMany({ where: UNUSED_FACILITY, select: { id: true } }),
   ]);
 
   const by = <T extends { clinicId: string }>(rows: T[]) => new Map(rows.map((r) => [r.clinicId, r]));
   const staff = by(staffPerClinic), active = by(activePerClinic), patients = by(patientsPerClinic), newPatients = by(newPatientsPerClinic);
-  const consults = by(consultsPerClinic), seen = by(lastSeen), lastC = by(lastConsult), lastP = by(lastPatient);
+  const consults = by(consultsPerClinic), seen = by(lastStaffActivity), lastC = by(lastConsult), lastP = by(lastPatient);
+  const unusedIds = new Set(unused.map(({ id }) => id));
 
   return clinics.map((c) => {
-    const candidates = [seen.get(c.id)?._max.lastSeenAt, lastC.get(c.id)?.at, lastP.get(c.id)?._max.createdAt].filter((d): d is Date => !!d);
+    const candidates = [seen.get(c.id)?.at, lastC.get(c.id)?.at, lastP.get(c.id)?._max.createdAt].filter((d): d is Date => !!d);
     const lastActivityAt = candidates.length ? new Date(Math.max(...candidates.map((d) => d.getTime()))) : null;
     return {
       id: c.id,
@@ -430,6 +439,7 @@ export async function facilityEngagement(range: Range, now: Date = new Date()) {
       facilityType: c.facilityType,
       district: c.district,
       suspended: !c.isActive,
+      eligibleForUnusedCleanup: unusedIds.has(c.id) && !lastActivityAt,
       registeredAt: c.createdAt.toISOString(),
       subscription: c.subscription ? { status: c.subscription.status, plan: c.subscription.plan, trialEndsAt: c.subscription.trialEndsAt.toISOString() } : null,
       staffAccounts: (staff.get(c.id) as { _count: number } | undefined)?._count ?? 0,

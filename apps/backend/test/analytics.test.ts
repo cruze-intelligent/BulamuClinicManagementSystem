@@ -228,12 +228,69 @@ describe('super admin analytics', () => {
 
     expect(row('Busy Clinic')).toMatchObject({ engagement: 'ACTIVE', staffAccounts: 2, activeStaffInPeriod: 2, patients: 1, newPatientsInPeriod: 1, consultationsInPeriod: 1 });
     expect(row('Quiet Clinic').engagement).toBe('QUIET');
-    expect(result.headline.facilities.active).toBe(1); // quiet, dormant, never-used, and new facilities are not active
+    expect(result.headline.facilities).toMatchObject({ active: 1, quietOrDormant: 2, noRecordedActivity: 2 });
     expect(row('Dormant Clinic').engagement).toBe('DORMANT');
-    expect(row('Empty Clinic')).toMatchObject({ engagement: 'NEVER_USED', lastActivityAt: null });
+    expect(row('Empty Clinic')).toMatchObject({ engagement: 'NEVER_USED', lastActivityAt: null, eligibleForUnusedCleanup: true });
     expect(row('Fresh Clinic').engagement).toBe('NEW');
     expect(facilities.find((f: any) => f.name === 'Bulamu HQ')).toBeUndefined();
     void never; void brandNew;
+  });
+
+  it('lets only the operator suspend and remove an unused registration without erasing retained records', async () => {
+    const { token } = await platform();
+    const { clinic, admin } = await facility('Unused Trial', { createdAt: ago(20) });
+    const sub = await prisma.subscription.findUniqueOrThrow({ where: { clinicId: clinic.id } });
+    const receipt = await prisma.payment.create({ data: { clinicId: clinic.id, subscriptionId: sub.id, amount: 0, status: 'COMPLETED', currency: 'UGX' } });
+    const clinicUrl = `/clinics/${clinic.id}`;
+    const suspend = { method: 'PATCH' as const, url: `${clinicUrl}/status`, payload: { isActive: false, onlyIfUnused: true } };
+    const deletion = { method: 'DELETE' as const, url: clinicUrl, payload: { confirmName: clinic.name, notifyFacility: false, onlyIfUnused: true } };
+    const staffToken = (await loginAs(app, admin.email, 'TestPassword123!')).token;
+    for (const action of [suspend, deletion]) {
+      expect((await app.inject({ ...action, headers: authHeader(staffToken) })).statusCode).toBe(403);
+    }
+
+    expect((await app.inject({ ...suspend, headers: authHeader(token) })).statusCode).toBe(200);
+    expect((await get(staffToken, '/patients')).statusCode).toBe(401);
+    const analytics = (await get(token, '/super-admin/analytics')).json().analytics;
+    expect(analytics.headline.facilities).toMatchObject({ approved: 1, active: 0, suspended: 1, noRecordedActivity: 0 });
+    expect(analytics.adoption.facilitiesRecording).toEqual({ count: 0, of: 0 });
+    expect(analytics.facilities[0]).toMatchObject({ id: clinic.id, suspended: true, eligibleForUnusedCleanup: true });
+
+    expect((await app.inject({ ...deletion, headers: authHeader(token), payload: { ...deletion.payload, confirmName: 'Wrong name' } })).statusCode).toBe(400);
+    expect((await app.inject({ ...deletion, headers: authHeader(token) })).statusCode).toBe(200);
+    expect((await get(token, '/super-admin/analytics')).json().analytics.facilities).toEqual([]);
+    expect(await prisma.clinic.findUniqueOrThrow({ where: { id: clinic.id } })).toMatchObject({ deletedAt: expect.any(Date), isActive: false });
+    expect(await prisma.payment.findUnique({ where: { id: receipt.id } })).not.toBeNull();
+  });
+
+  it('rechecks staff sign-ins, retained patient records and payments before permitting unused cleanup', async () => {
+    const { token } = await platform();
+    const signedIn = await facility('Previously Signed In', { createdAt: ago(90) });
+    const patientClinic = await facility('Retained Patient History', { createdAt: ago(90) });
+    const paid = await facility('Paid Facility', { createdAt: ago(40) });
+    const before = (await get(token, '/super-admin/analytics')).json().analytics.facilities;
+    expect(before.every((row: { eligibleForUnusedCleanup: boolean }) => row.eligibleForUnusedCleanup)).toBe(true);
+
+    await prisma.user.update({ where: { id: signedIn.nurse.id }, data: { lastLoginAt: ago(80) } });
+    await prisma.patient.create({ data: { clinicId: patientClinic.clinic.id, name: 'Retained patient', phone: '0700', createdAt: ago(80), deletedAt: ago(60) } });
+    const sub = await prisma.subscription.findUniqueOrThrow({ where: { clinicId: paid.clinic.id } });
+    await prisma.payment.create({ data: { clinicId: paid.clinic.id, subscriptionId: sub.id, amount: 100000, status: 'COMPLETED', currency: 'UGX' } });
+    for (const { clinic } of [signedIn, patientClinic, paid]) {
+      expect((await app.inject({
+        method: 'PATCH', url: `/clinics/${clinic.id}/status`, headers: authHeader(token),
+        payload: { isActive: false, onlyIfUnused: true },
+      })).statusCode).toBe(409);
+      expect((await app.inject({
+        method: 'DELETE', url: `/clinics/${clinic.id}`, headers: authHeader(token),
+        payload: { confirmName: clinic.name, onlyIfUnused: true },
+      })).statusCode).toBe(409);
+    }
+    const after = (await get(token, '/super-admin/analytics')).json().analytics.facilities;
+    expect(after).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: signedIn.clinic.id, engagement: 'DORMANT', suspended: false, eligibleForUnusedCleanup: false }),
+      expect.objectContaining({ id: patientClinic.clinic.id, engagement: 'DORMANT', suspended: false, eligibleForUnusedCleanup: false, patients: 0 }),
+      expect.objectContaining({ id: paid.clinic.id, suspended: false, eligibleForUnusedCleanup: false }),
+    ]));
   });
 
   it('records who is active each day - once per person per day - and reports daily, weekly and monthly active staff', async () => {

@@ -293,7 +293,7 @@ export async function superAdminAnalyticsRoutes(fastify: FastifyInstance) {
         facts: [
           annual
             ? ['Facility status snapshot today', `${n(h.facilities.approved - h.facilities.suspended)} approved and enabled, ${n(h.facilities.suspended)} suspended`]
-            : ['Facilities approved', `${n(h.facilities.approved)} (${n(h.facilities.active)} active in the last 7 days, ${n(h.facilities.approved - h.facilities.active - h.facilities.suspended)} quiet or dormant, ${n(h.facilities.suspended)} suspended)`],
+            : ['Facilities approved', `${n(h.facilities.approved)} (${n(h.facilities.active)} active in the last 7 days, ${n(h.facilities.quietOrDormant)} quiet or dormant, ${n(h.facilities.noRecordedActivity)} without recorded activity, ${n(h.facilities.suspended)} suspended)`],
           ['Waiting for approval', n(h.facilities.pending)],
           ['New registrations in the period', n(h.facilities.new)],
           ['Staff accounts', `${n(h.staff.total)} (${n(h.staff.activeThisMonth)} active in the last 30 days${annual ? ' of the report period' : ''}${annual ? '' : `, ${n(h.staff.activeToday)} today`})`],

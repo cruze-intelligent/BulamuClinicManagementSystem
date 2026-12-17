@@ -315,7 +315,7 @@ export default function SuperAdminPage() {
 
   const stats = [
     { label: 'Facilities', value: overview?.clinicCount || 0, icon: Building2 },
-    { label: 'Active Facilities', value: overview?.activeClinicCount || 0, icon: CheckCircle2 },
+    { label: 'Enabled Facilities', value: overview?.activeClinicCount || 0, icon: CheckCircle2 },
     { label: 'Active Users', value: overview?.userCount || 0, icon: Users },
     { label: 'Patients', value: overview?.patientCount || 0, icon: Activity },
     { label: 'Consultations', value: overview?.consultationCount || 0, icon: ClipboardCheck },
