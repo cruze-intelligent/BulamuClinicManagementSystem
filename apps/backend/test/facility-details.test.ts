@@ -61,6 +61,14 @@ async function useAllowance(f: Facility) {
   }
 }
 
+async function waitForPendingReviewAlert(f: Facility) {
+  await vi.waitFor(() => expect(sendMailMock).toHaveBeenCalledWith(expect.objectContaining({
+    to: ADMIN_NOTIFY_EMAIL,
+    subject: `[Bulamu] Facility details to review - ${f.clinic.name}`,
+    html: expect.stringContaining(f.clinic.facilityCode),
+  })));
+}
+
 describe('a facility administrator edits the facility details', () => {
   it('makes the first three changes straight away, counting down what is left', async () => {
     const f = await facility();
@@ -191,6 +199,7 @@ describe('past three changes in twelve months, Bulamu reviews each one', () => {
     const bulamu = await bulamuAdmin();
     await useAllowance(f);
     await edit(f, { name: 'Mbarara Hospital', facilityType: 'HOSPITAL', note: 'Upgraded by the ministry' });
+    await waitForPendingReviewAlert(f);
 
     const queue = await call(bulamu.token, 'GET', '/super-admin/facility-changes');
     expect(queue.statusCode).toBe(200);
@@ -230,6 +239,7 @@ describe('past three changes in twelve months, Bulamu reviews each one', () => {
     const bulamu = await bulamuAdmin();
     await useAllowance(f);
     const held = (await edit(f, { name: 'Mbarara Teaching Hospital', note: 'New name' })).json().change;
+    await waitForPendingReviewAlert(f);
 
     const noReason = await call(bulamu.token, 'POST', `/super-admin/facility-changes/${held.id}/reject`, {});
     expect(noReason.statusCode).toBe(400);
