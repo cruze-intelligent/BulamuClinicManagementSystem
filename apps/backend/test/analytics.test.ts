@@ -250,7 +250,7 @@ describe('super admin analytics', () => {
     }
 
     expect((await app.inject({ ...suspend, headers: authHeader(token) })).statusCode).toBe(200);
-    expect((await get(staffToken, '/patients')).statusCode).toBe(401);
+    expect((await get(staffToken, `/patients/${clinic.id}`)).statusCode).toBe(401);
     const analytics = (await get(token, '/super-admin/analytics')).json().analytics;
     expect(analytics.headline.facilities).toMatchObject({ approved: 1, active: 0, suspended: 1, noRecordedActivity: 0 });
     expect(analytics.adoption.facilitiesRecording).toEqual({ count: 0, of: 0 });
