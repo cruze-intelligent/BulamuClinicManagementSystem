@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, FlaskConical, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -24,7 +25,7 @@ type Registered = { id: string; name: string; admin: { email: string } | null };
 const api = (path: string, init: RequestInit = {}) =>
   fetch(`${process.env.NEXT_PUBLIC_API_URL}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}`, ...(init.headers || {}) },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}`, ...(init.headers || {}) },
   });
 
 const shortDate = (iso: string | null) =>

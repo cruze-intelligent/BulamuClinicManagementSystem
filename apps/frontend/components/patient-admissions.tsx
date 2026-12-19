@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/card';
@@ -10,7 +11,7 @@ export function PatientAdmissions({ patientId }: { patientId: string }) {
   const [admissions, setAdmissions] = useState<any[] | null>(null);
 
   useEffect(() => {
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/admissions`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/admissions`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
       .then((r) => r.json())
       .then((d) => setAdmissions(d.success ? d.admissions : []))
       .catch(() => setAdmissions([]));

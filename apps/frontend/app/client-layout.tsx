@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage, exitRolePreview, previewRole } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -12,6 +13,8 @@ import { ResultAlerts } from '@/components/result-alerts';
 import { OnboardingTour } from '@/components/onboarding-tour';
 import { TrialBanner } from '@/components/trial-banner';
 import { StaffNoticesProvider } from '@/components/staff-notices';
+import { Button } from '@/components/ui/button';
+import { roleLabel } from '@/lib/role-labels';
 import { useSidebar } from '@/lib/sidebar-provider';
 import { useAuth, getHomePath } from '@/lib/useAuth';
 import { clearStaffSession, loginPathFor, tokenExpiry, watchForEndedSession, type SessionEndReason } from '@/lib/staff-session';
@@ -22,6 +25,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   const { collapsed, openMobile } = useSidebar();
   const { user } = useAuth();
   const [authChecked, setAuthChecked] = useState(false);
+  const [activePreview, setActivePreview] = useState<string | null>(null);
 
   // The static export runs with trailingSlash: true, so usePathname() returns
   // "/auth/register/" at runtime - strip the trailing slash before matching
@@ -36,20 +40,28 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
   const showSidebar = !noSidebarPages.includes(normalizedPathname)
     && !noSidebarPrefixes.some((prefix) => normalizedPathname.startsWith(prefix) || normalizedPathname === prefix.slice(0, -1));
 
+  useEffect(() => { setActivePreview(previewRole()); }, [pathname]);
+  const authPageInPreview = activePreview && (
+    normalizedPathname.startsWith('/auth/')
+    || ['/patient-portal/login', '/patient-portal/forgot-password', '/patient-portal/set-password'].includes(normalizedPathname)
+  );
+
   // Checked on every navigation: a session that is missing or has run out goes
   // straight to sign-in rather than leaving pages that can't load anything.
   useEffect(() => {
     if (!showSidebar) return;
     const endSession = (reason: SessionEndReason) => {
+      if (previewRole()) { exitRolePreview(); return; }
       clearStaffSession();
       setAuthChecked(false);
       router.replace(loginPathFor(reason));
     };
     let token: string | null; let user: string | null;
-    try { token = localStorage.getItem('token'); user = localStorage.getItem('user'); }
+    try { token = authStorage().getItem('token'); user = authStorage().getItem('user'); }
     catch { setAuthChecked(false); router.replace('/auth/login?storage=blocked'); return; }
     if (!token || !user) {
       setAuthChecked(false);
+      if (previewRole()) { exitRolePreview(); return; }
       router.replace('/auth/login');
       return;
     }
@@ -113,7 +125,13 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         <UpdateNotice />
         <PwaRuntime showWidget={showSidebar} />
         {showSidebar && <TrialBanner />}
-        {children}
+        {activePreview && (
+          <div className="mx-auto mb-4 flex max-w-7xl flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+            <p><strong>Role preview: {activePreview === 'PATIENT' ? 'Patient Portal' : roleLabel(activePreview)}</strong> · Fictional data only</p>
+            <Button type="button" size="sm" variant="outline" className="text-foreground" onClick={exitRolePreview}>Back to Super Admin</Button>
+          </div>
+        )}
+        {authPageInPreview ? <p className="px-4 text-sm text-muted-foreground">Exit role preview before signing in to another account.</p> : children}
       </div>
     </StaffNoticesProvider>
   );

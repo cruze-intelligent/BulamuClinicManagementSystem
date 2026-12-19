@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ChartBoard } from '@/components/chart-board';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -127,7 +128,7 @@ export default function SuperAdminAnalyticsPage() {
       setLoading(true);
       setError('');
       try {
-        const token = localStorage.getItem('token');
+        const token = authStorage().getItem('token');
         const headers = { Authorization: `Bearer ${token}` };
         const response = await fetch(`${API}/super-admin/analytics?days=${days}`, { headers, signal: controller.signal });
         const a = await response.json().catch(() => ({}));
@@ -153,7 +154,7 @@ export default function SuperAdminAnalyticsPage() {
     setUsersError('');
     const timer = setTimeout(async () => {
       try {
-        const token = localStorage.getItem('token');
+        const token = authStorage().getItem('token');
         const qs = new URLSearchParams({ page: String(userPage), pageSize: String(pageSize) });
         if (userSearch.trim()) qs.set('search', userSearch.trim());
         if (userRole) qs.set('role', userRole);
@@ -194,7 +195,7 @@ export default function SuperAdminAnalyticsPage() {
     setExporting('report');
     setReportNotice('');
     try {
-      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/report.pdf?days=${days}`, localStorage.getItem('token'), `bulamu-platform-report-${days}d.pdf`);
+      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/report.pdf?days=${days}`, authStorage().getItem('token'), `bulamu-platform-report-${days}d.pdf`);
       setReportNotice(reportReadyMessage('Platform report', emailedTo));
     } catch (e: unknown) {
       setReportNotice(e instanceof Error ? e.message : 'The report could not be prepared - please try again.');
@@ -208,7 +209,7 @@ export default function SuperAdminAnalyticsPage() {
     setReportNotice('');
     try {
       const year = Number(annualYear);
-      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/report.pdf?year=${year}`, localStorage.getItem('token'), `bulamu-annual-system-report-${year}.pdf`);
+      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/report.pdf?year=${year}`, authStorage().getItem('token'), `bulamu-annual-system-report-${year}.pdf`);
       setReportNotice(reportReadyMessage(`Annual system report (${year})`, emailedTo));
     } catch (e: unknown) {
       setReportNotice(e instanceof Error ? e.message : 'The annual report could not be prepared - please try again.');
@@ -227,7 +228,7 @@ export default function SuperAdminAnalyticsPage() {
         if (userRole) qs.set('role', userRole);
         if (userStatus) qs.set('status', userStatus);
       }
-      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/export?${qs}`, localStorage.getItem('token'), `bulamu-${dataset}-${days}d.csv`);
+      const { emailedTo } = await downloadWithAuth(`${API}/super-admin/analytics/export?${qs}`, authStorage().getItem('token'), `bulamu-${dataset}-${days}d.csv`);
       setReportNotice(reportReadyMessage('Export', emailedTo));
     } catch (e: unknown) {
       setReportNotice(e instanceof Error ? e.message : 'Export failed');

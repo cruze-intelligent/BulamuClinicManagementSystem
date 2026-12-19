@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { CheckCircle2, FileText, Mail, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -21,7 +22,7 @@ export function SampleDocumentsCard({ inbox: givenInbox }: { inbox: string | nul
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/super-admin/system/sample-${kind}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { Authorization: `Bearer ${authStorage().getItem('token')}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Building2, Clock, History, Loader2, Pencil } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -27,7 +28,7 @@ type Loaded = {
 async function call(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${authStorage().getItem('token')}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.error || 'That did not work - please try again.');
@@ -37,8 +38,8 @@ async function call(path: string, init: RequestInit = {}) {
 /** The signed-in user's saved copy of their facility, so the rest of the app shows the new name at once. */
 function rememberFacility(details: FacilityDetails) {
   try {
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
-    if (user.clinic) localStorage.setItem('user', JSON.stringify({ ...user, clinic: { ...user.clinic, ...details } }));
+    const user = JSON.parse(authStorage().getItem('user') || '{}');
+    if (user.clinic) authStorage().setItem('user', JSON.stringify({ ...user, clinic: { ...user.clinic, ...details } }));
   } catch {
     // The page still shows the new details; the copy refreshes at next sign-in.
   }

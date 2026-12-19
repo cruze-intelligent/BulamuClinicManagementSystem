@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { Building2, Pencil, Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -13,7 +14,7 @@ const API = process.env.NEXT_PUBLIC_API_URL;
 async function call(path: string, method = 'GET', body?: unknown) {
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${localStorage.getItem('token')}` },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${authStorage().getItem('token')}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));

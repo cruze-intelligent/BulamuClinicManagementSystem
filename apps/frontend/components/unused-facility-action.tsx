@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -35,7 +36,7 @@ export function UnusedFacilityActionForm({ action, onCancel, onSaved }: {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const url = `${process.env.NEXT_PUBLIC_API_URL}/clinics/${encodeURIComponent(facility.id)}`;
       const response = await fetch(deleting ? url : `${url}/status`, {
         method: deleting ? 'DELETE' : 'PATCH',

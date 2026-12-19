@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 
 /**
@@ -135,7 +136,7 @@ export function useFacilityLogo(clinicId: string | null | undefined): string | n
       // Without session storage it is simply checked again.
     }
     if (!checked && navigator.onLine) {
-      fetch(`${API}/clinics/${clinicId}/logo`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+      fetch(`${API}/clinics/${clinicId}/logo`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
         .then(async (res) => {
           if (res.status === 404) return rememberFacilityLogo(clinicId, null);
           if (res.ok) rememberFacilityLogo(clinicId, await blobToDataUrl(await res.blob()));

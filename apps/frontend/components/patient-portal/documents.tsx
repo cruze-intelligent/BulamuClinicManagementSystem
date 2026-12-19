@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useRef, useState } from 'react';
 import { Paperclip, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const authHeader = () => ({ Authorization: `Bearer ${localStorage.getItem('patientToken')}` });
+const authHeader = () => ({ Authorization: `Bearer ${authStorage().getItem('patientToken')}` });
 
 /** Documents the facility filed for the patient, and ones the patient added (which they can delete). */
 export function PortalDocuments({ records, onChanged, onError }: { records: PortalRecord[]; onChanged: () => Promise<void>; onError: (message: string) => void }) {
@@ -73,7 +74,7 @@ export function PortalDocuments({ records, onChanged, onError }: { records: Port
   };
 
   const view = (id: string) =>
-    openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/documents/${id}/download`, localStorage.getItem('patientToken'))
+    openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/documents/${id}/download`, authStorage().getItem('patientToken'))
       .catch((err: any) => onError(err?.message || "The document couldn't be opened just now."));
 
   const remove = async (id: string) => {

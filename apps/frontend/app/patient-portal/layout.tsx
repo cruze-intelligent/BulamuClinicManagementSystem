@@ -1,12 +1,13 @@
 'use client';
 
+import { authStorage, exitRolePreview, previewRole } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Bell, FileHeart, LogOut, MessageSquare, NotebookPen, Users } from 'lucide-react';
 import { BrandMark } from '@/components/brand';
 import { clearPatientSession } from '@/lib/usePatientAuth';
-import { tokenExpiry } from '@/lib/staff-session';
+import { tokenExpiry, watchForEndedSession } from '@/lib/staff-session';
 import { useUnreadNotifications } from '@/lib/useUnreadNotifications';
 
 const PUBLIC_PAGES = ['/patient-portal/login', '/patient-portal/set-password', '/patient-portal/forgot-password'];
@@ -32,19 +33,31 @@ export default function PatientPortalLayout({ children }: { children: React.Reac
   useEffect(() => {
     setAuthChecked(false);
     if (isPublicPage) return;
-    const token = localStorage.getItem('patientToken');
+    const preview = previewRole();
+    if (preview && preview !== 'PATIENT') { router.replace('/dashboard'); return; }
+    const token = authStorage().getItem('patientToken');
     if (!token) {
+      if (preview) { exitRolePreview(); return; }
       router.replace('/patient-portal/login');
       return;
     }
     // A sign-in lasts 12 hours: after that, say so rather than show pages that can't load.
     const expiry = tokenExpiry(token);
     if (expiry !== null && expiry <= Date.now()) {
+      if (preview) { exitRolePreview(); return; }
       clearPatientSession();
       router.replace('/patient-portal/login?session=expired');
       return;
     }
     setAuthChecked(true);
+    if (preview) {
+      const timer = expiry === null ? null : setTimeout(exitRolePreview, Math.max(0, expiry - Date.now()) + 1000);
+      const unwatch = watchForEndedSession(exitRolePreview, 'patientToken');
+      return () => {
+        if (timer !== null) clearTimeout(timer);
+        unwatch();
+      };
+    }
   }, [pathname, isPublicPage, router]);
 
   const unreadNotifications = useUnreadNotifications(
@@ -57,6 +70,7 @@ export default function PatientPortalLayout({ children }: { children: React.Reac
   const dueNotes = useUnreadNotifications('/patient-portal/notes/due-count', 'patientToken', !isPublicPage && authChecked);
 
   const handleLogout = () => {
+    if (previewRole()) { exitRolePreview(); return; }
     clearPatientSession();
     router.replace('/patient-portal/login');
   };

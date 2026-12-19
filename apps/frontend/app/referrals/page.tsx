@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -34,7 +35,7 @@ type Referral = {
 };
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 
 const STATUS_STYLE: Record<Referral['status'], string> = {
   PENDING: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
@@ -180,7 +181,7 @@ function Referrals() {
   };
 
   const printLetter = (id: string) =>
-    openPdfWithAuth(`${API}/referrals/${id}/letter`, localStorage.getItem('token'), `referral-${id.slice(0, 8)}.pdf`).catch((e) => alert(e.message));
+    openPdfWithAuth(`${API}/referrals/${id}/letter`, authStorage().getItem('token'), `referral-${id.slice(0, 8)}.pdf`).catch((e) => alert(e.message));
 
   const shown = referrals.filter((r) => r.direction === tab);
   const waiting = referrals.filter((r) => r.direction === 'RECEIVED' && r.status === 'PENDING').length;

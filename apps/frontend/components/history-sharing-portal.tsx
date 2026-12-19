@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { Eye, History } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -24,7 +25,7 @@ export function HistorySharing() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/history-sharing`, { headers: { Authorization: `Bearer ${localStorage.getItem('patientToken')}` } });
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/history-sharing`, { headers: { Authorization: `Bearer ${authStorage().getItem('patientToken')}` } });
     const data = await res.json();
     if (data.success) {
       setShares(data.shares);
@@ -46,7 +47,7 @@ export function HistorySharing() {
     setBusyId(share.id);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/history-sharing/${share.id}/${action}`, {
-        method: 'POST', headers: { Authorization: `Bearer ${localStorage.getItem('patientToken')}` },
+        method: 'POST', headers: { Authorization: `Bearer ${authStorage().getItem('patientToken')}` },
       });
       const data = await res.json();
       if (!data.success) throw new Error(data.error || 'Something went wrong');

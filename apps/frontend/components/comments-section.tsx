@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ export function CommentsSection({
   const [submitting, setSubmitting] = useState(false);
 
   const load = async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const params = new URLSearchParams({ entityType, ...(entityId ? { entityId } : {}) });
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/comments?${params}`, {
@@ -56,7 +57,7 @@ export function CommentsSection({
     e.preventDefault();
     if (!body.trim()) return;
     setSubmitting(true);
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/comments`, {
         method: 'POST',

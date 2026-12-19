@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { FileSpreadsheet, FileText, Loader2, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -40,7 +41,7 @@ export function FinanceReportExport({ clinicId }: { clinicId: string }) {
     setError('');
     setNotice('');
     try {
-      const { emailedTo } = await downloadWithAuth(`${process.env.NEXT_PUBLIC_API_URL}/finances/${clinicId}/report?${reportQuery(choice)}`, localStorage.getItem('token'), reportFileName(choice));
+      const { emailedTo } = await downloadWithAuth(`${process.env.NEXT_PUBLIC_API_URL}/finances/${clinicId}/report?${reportQuery(choice)}`, authStorage().getItem('token'), reportFileName(choice));
       setNotice(reportReadyMessage('Financial report', emailedTo));
     } catch (e: any) {
       setError(e.message || 'The report could not be downloaded - please try again.');

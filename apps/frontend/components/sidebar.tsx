@@ -12,6 +12,7 @@ import { roleLabel } from '@/lib/role-labels';
 import { useUnreadNotifications } from '@/lib/useUnreadNotifications';
 import { ALWAYS_SHOWN, NAV_ITEMS } from '@/lib/nav-items';
 import { clearStaffSession } from '@/lib/staff-session';
+import { exitRolePreview, previewRole } from '@/lib/session-storage';
 import { useFacilityLogo } from '@/lib/facility-logo';
 
 /** Who is signed in, and at which facility - with the facility's own logo when it has one. */
@@ -117,6 +118,7 @@ export function Sidebar() {
   if (!mounted || !user) return null;
 
   const handleLogout = () => {
+    if (previewRole()) { exitRolePreview(); return; }
     clearStaffSession();
     router.push('/');
   };

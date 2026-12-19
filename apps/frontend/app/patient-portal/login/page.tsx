@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -40,7 +41,7 @@ export default function PatientPortalLoginPage() {
 
   useEffect(() => {
     // Still signed in: straight to the records.
-    if (localStorage.getItem('patientToken')) {
+    if (authStorage().getItem('patientToken')) {
       router.replace('/patient-portal/dashboard');
       return;
     }

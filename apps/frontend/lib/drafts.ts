@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
@@ -19,7 +20,7 @@ export type DraftSummary = { form: string; id: string; savedAt: string; label: s
 
 function signedInUserId(): string | null {
   try {
-    return (JSON.parse(localStorage.getItem('user') || 'null') as { id?: string } | null)?.id ?? null;
+    return (JSON.parse(authStorage().getItem('user') || 'null') as { id?: string } | null)?.id ?? null;
   } catch {
     return null;
   }

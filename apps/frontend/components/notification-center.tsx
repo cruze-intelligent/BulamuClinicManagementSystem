@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import Link from 'next/link';
 import { shortDate, shortTime } from '@/lib/finance';
 import { useCallback, useEffect, useState } from 'react';
@@ -39,7 +40,7 @@ export function NotificationCenter({ basePath, tokenKey }: { basePath: string; t
 
   const request = useCallback(
     async (path: string, init: RequestInit = {}) => {
-      const token = localStorage.getItem(tokenKey);
+      const token = authStorage().getItem(tokenKey);
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}${basePath}${path}`, {
         ...init,
         headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },

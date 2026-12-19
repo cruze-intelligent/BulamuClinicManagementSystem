@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, X, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -29,7 +30,7 @@ const TITLES: Record<StockMode, string> = {
 async function call(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { Authorization: `Bearer ${authStorage().getItem('token')}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.success === false) throw new Error(data.error || 'That did not work - please try again.');

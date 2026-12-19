@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
@@ -18,7 +19,7 @@ export function useStockList(): StockChoice[] {
     if (!clinicId) return;
     let cancelled = false;
     void listLocalInventory(clinicId).then((local) => !cancelled && setItems(local));
-    fetch(`${process.env.NEXT_PUBLIC_API_URL}/inventory/${clinicId}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/inventory/${clinicId}`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
       .then((res) => res.json())
       .then((data) => { if (!cancelled && data.success && Array.isArray(data.medicines)) setItems(data.medicines); })
       .catch(() => {});

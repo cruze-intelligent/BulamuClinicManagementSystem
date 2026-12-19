@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FileText, Printer } from 'lucide-react';
@@ -69,7 +70,7 @@ function ClinicalSummaryPage() {
     setError('');
     if (!id) return;
     setLoading(true);
-    fetch(`${API}/patients/${id}/clinical-summary`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+    fetch(`${API}/patients/${id}/clinical-summary`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
       .then(async (res) => {
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) throw new Error(data.error || 'The summary could not be loaded');
@@ -80,7 +81,7 @@ function ClinicalSummaryPage() {
   }, [id]);
 
   const print = () =>
-    openPdfWithAuth(`${API}/patients/${id}/clinical-summary/pdf`, localStorage.getItem('token'), `clinical-summary-${summary?.patient.patientId ?? id.slice(0, 8)}.pdf`)
+    openPdfWithAuth(`${API}/patients/${id}/clinical-summary/pdf`, authStorage().getItem('token'), `clinical-summary-${summary?.patient.patientId ?? id.slice(0, 8)}.pdf`)
       .catch((e) => setError(e.message));
 
   return (

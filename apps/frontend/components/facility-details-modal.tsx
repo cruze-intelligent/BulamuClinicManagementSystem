@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -54,7 +55,7 @@ export function FacilityDetailsModal({ clinicId, onClose }: { clinicId: string; 
 
   useEffect(() => {
     let cancelled = false;
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     (async () => {
       try {
         const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/clinics/${clinicId}`, {
@@ -80,7 +81,7 @@ export function FacilityDetailsModal({ clinicId, onClose }: { clinicId: string; 
     try {
       const { emailedTo } = await downloadWithAuth(
         `${process.env.NEXT_PUBLIC_API_URL}/clinics/${clinicId}/export?format=${format}`,
-        localStorage.getItem('token'),
+        authStorage().getItem('token'),
         `facility-${facility?.facilityCode || clinicId}.${format}`
       );
       setNotice(reportReadyMessage(format === 'pdf' ? 'Facility report' : 'Facility details', emailedTo));

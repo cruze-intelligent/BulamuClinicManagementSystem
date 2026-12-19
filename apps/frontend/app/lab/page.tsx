@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { CheckCircle2, FlaskConical, Pencil, Printer, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -53,7 +54,7 @@ async function call(path: string, method: string, body?: unknown, signal?: Abort
   const res = await fetch(`${API}${path}`, {
     method,
     signal,
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${localStorage.getItem('token')}` },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${authStorage().getItem('token')}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -97,7 +98,7 @@ export default function LabTestsPage() {
     const clinicId = getCurrentClinicId();
     if (!navigator.onLine || !clinicId) return;
     try {
-      const res = await fetch(`${API}/lab/clinic/${clinicId}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/lab/clinic/${clinicId}`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (data.success && Array.isArray(data.tests)) await cacheLabTests(data.tests);
     } catch {
@@ -424,7 +425,7 @@ function LabTestCard({
                 <Button
                   size="sm" variant="outline"
                   title="Prints this result with the patient's other results from the same day"
-                  onClick={() => openPdfWithAuth(`${API}/lab/${test.id}/results/pdf`, localStorage.getItem('token'), `lab-results-${test.id.slice(0, 8)}.pdf`).catch((err) => setError(err.message))}
+                  onClick={() => openPdfWithAuth(`${API}/lab/${test.id}/results/pdf`, authStorage().getItem('token'), `lab-results-${test.id.slice(0, 8)}.pdf`).catch((err) => setError(err.message))}
                 >
                   <Printer className="size-4" aria-hidden="true" />Print results
                 </Button>

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ChartBoard } from '@/components/chart-board';
 
 import { useState } from 'react';
@@ -45,7 +46,7 @@ export function ActivityReport() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch(url(false), { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(url(false), { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success) throw new Error(data.error || 'The report could not be made - please try again.');
       setReport(data.report);
@@ -60,7 +61,7 @@ export function ActivityReport() {
     setPdfBusy(true);
     setMessage(null);
     try {
-      const { emailedTo } = await downloadWithAuth(url(true), localStorage.getItem('token'), `${choice.period === 'day' ? 'daily' : choice.period === 'week' ? 'weekly' : 'monthly'}-report-${choice.from}-to-${choice.to}.pdf`);
+      const { emailedTo } = await downloadWithAuth(url(true), authStorage().getItem('token'), `${choice.period === 'day' ? 'daily' : choice.period === 'week' ? 'weekly' : 'monthly'}-report-${choice.from}-to-${choice.to}.pdf`);
       setMessage({ tone: 'ok', text: reportReadyMessage('Report', emailedTo) });
     } catch (error: any) {
       setMessage({ tone: 'error', text: error.message || 'The report could not be prepared - please try again.' });

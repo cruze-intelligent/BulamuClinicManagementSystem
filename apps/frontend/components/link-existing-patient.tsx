@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -43,7 +44,7 @@ export function LinkExistingPatient() {
     setLookupError('');
     setResult(null);
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/lookup-account`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -63,7 +64,7 @@ export function LinkExistingPatient() {
     setSendingOtp(true);
     setLinkError('');
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/link-account/otp`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -84,7 +85,7 @@ export function LinkExistingPatient() {
     setLinking(true);
     setLinkError('');
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/link-account`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

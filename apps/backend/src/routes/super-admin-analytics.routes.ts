@@ -11,7 +11,8 @@ import { sweepLapsedSubscriptions } from '../lib/subscription';
 import { alertOperator, frontendUrl } from '../lib/operator-alerts';
 import { prisma } from '../lib/prisma';
 import { getAuthUser } from '../middleware/auth.middleware';
-import { closeExpiredDemos, createDemoFacility, demoUsage } from '../lib/demo-facility';
+import { closeExpiredDemos, createDemoFacility, demoEmail, demoUsage, getOrCreateOperatorDemo, OPERATOR_DEMO_ROLES } from '../lib/demo-facility';
+import { passwordStamp } from '../lib/session';
 import { isValidEmail } from '../lib/portal-invite';
 import { recordAudit } from '../lib/audit';
 import { sendRouteError } from '../lib/http-error';
@@ -228,11 +229,52 @@ export async function superAdminAnalyticsRoutes(fastify: FastifyInstance) {
     }
   });
 
+  fastify.post('/super-admin/demos/role-preview', { preHandler: [requireRole('SUPER_ADMIN')] }, async (request, reply) => {
+    const selectedRole = (request.body as { role?: unknown } | undefined)?.role;
+    const role = OPERATOR_DEMO_ROLES.find((option) => option === selectedRole);
+    if (!role) return reply.status(400).send({ error: 'Choose a facility role or Patient Portal to preview' });
+    const operator = getAuthUser(request);
+    try {
+      const clinicId = await getOrCreateOperatorDemo();
+      const operatorAccount = await prisma.user.findUniqueOrThrow({ where: { id: operator.userId }, select: { password: true } });
+      // The demo facility stays open; its access token must not outlive the
+      // operator's sign-in or turn into a permanent credential.
+      const remaining = (operator.exp ?? 0) - Math.floor(Date.now() / 1000);
+      if (remaining <= 0) return reply.status(401).send({ error: 'Sign in again to open the role preview', reason: 'SESSION_ENDED' });
+      const options = { expiresIn: Math.min(remaining, 3 * 60 * 60) };
+      const operatorPreview = { operatorId: operator.userId, operatorStamp: passwordStamp(operatorAccount.password) };
+
+      let session;
+      if (role === 'PATIENT') {
+        const { id, ...patient } = await prisma.patientAccount.findFirstOrThrow({
+          where: { createdByClinicId: clinicId, email: demoEmail('patient', 'operator'), status: 'ACTIVE' },
+          select: { id: true, portableId: true, email: true, phone: true },
+        });
+        const token = fastify.jwt.sign({ kind: 'patient', patientAccountId: id, operatorPreview }, options);
+        session = { kind: 'patient', token, patient };
+      } else {
+        const { password, ...user } = await prisma.user.findFirstOrThrow({
+          where: { clinicId, role, isActive: true },
+          include: { clinic: { select: { id: true, name: true, facilityCode: true, facilityType: true, isDemo: true } } },
+        });
+        const token = fastify.jwt.sign({ userId: user.id, clinicId, role, pw: passwordStamp(password), operatorPreview }, options);
+        session = { kind: 'staff', token, user };
+      }
+      await recordAudit({
+        entity: 'Clinic', recordId: clinicId, clinicId, action: 'VIEW',
+        actorUserId: operator.userId, actorRole: operator.role, metadata: { event: 'ROLE_PREVIEW_OPENED', role },
+      });
+      return reply.header('Cache-Control', 'no-store').send({ success: true, ...session });
+    } catch (error: unknown) {
+      return sendRouteError(reply, error);
+    }
+  });
+
   // Ends a demo before its time (a mistaken send, say): its sign-ins stop at once.
   fastify.post('/super-admin/demos/:clinicId/close', { preHandler: [requireRole('SUPER_ADMIN')] }, async (request, reply) => {
     const { clinicId } = request.params as { clinicId: string };
     try {
-      const demo = await prisma.clinic.findFirst({ where: { id: clinicId, isDemo: true, deletedAt: null }, select: { id: true } });
+      const demo = await prisma.clinic.findFirst({ where: { id: clinicId, isDemo: true, deletedAt: null, demoExpiresAt: { not: null } }, select: { id: true } });
       if (!demo) return reply.status(404).send({ error: 'No open demo with that ID' });
       await prisma.clinic.update({ where: { id: clinicId }, data: { demoExpiresAt: new Date() } });
       await closeExpiredDemos();

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { FlaskConical, Stethoscope } from 'lucide-react';
 import { ConsultationDetails } from '@/components/consultation-details';
@@ -18,7 +19,7 @@ export function PortalVisits({ records, onError, onShowBills }: { records: Porta
   const printPrescription = async (consultationId: string) => {
     setPrinting(consultationId);
     try {
-      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/consultations/${consultationId}/prescription/pdf`, localStorage.getItem('patientToken'));
+      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/consultations/${consultationId}/prescription/pdf`, authStorage().getItem('patientToken'));
     } catch (err: any) {
       onError(err?.message || "The prescription couldn't be opened just now. Please try again.");
     } finally {

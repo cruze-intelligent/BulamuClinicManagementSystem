@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlaskConical, Loader2, Printer, ScanLine, Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -38,9 +39,9 @@ export default function ResultsPage() {
     let cacheKey: string | null = null;
     let cached: ReturnType<typeof readResultsCache> = null;
     try {
-      token = localStorage.getItem('token');
+      token = authStorage().getItem('token');
       clinicId = getCurrentClinicId() ?? null;
-      const userId = (JSON.parse(localStorage.getItem('user') || 'null') as { id?: string } | null)?.id;
+      const userId = (JSON.parse(authStorage().getItem('user') || 'null') as { id?: string } | null)?.id;
       if (clinicId && userId) {
         cacheKey = resultsCacheKey(clinicId, userId);
         cached = readResultsCache(sessionStorage, cacheKey);
@@ -119,7 +120,7 @@ export default function ResultsPage() {
     setPrinting(group.key);
     setError('');
     try {
-      await openPdfWithAuth(printUrl(API ?? '', chosen), localStorage.getItem('token'), `results-${group.patientName.replace(/\s+/g, '-').toLowerCase()}-${group.day}.pdf`);
+      await openPdfWithAuth(printUrl(API ?? '', chosen), authStorage().getItem('token'), `results-${group.patientName.replace(/\s+/g, '-').toLowerCase()}-${group.day}.pdf`);
     } catch (e: any) {
       setError(e.message || 'The results could not be printed - please try again.');
     } finally {

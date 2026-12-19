@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ export default function BillingCallbackPage() {
         if (orderTrackingId) {
           const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/confirm`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
             body: JSON.stringify({ orderTrackingId }),
           });
           const data = await res.json().catch(() => ({}));

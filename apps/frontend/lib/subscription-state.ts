@@ -1,3 +1,4 @@
+import { authStorage } from '@/lib/session-storage';
 // The facility's subscription as this device last saw it, so a save can be
 // refused with a clear message when the trial or paid period has ended - even
 // offline - instead of being queued on the device where the server will refuse
@@ -35,7 +36,7 @@ export function isLapsed(snapshot: SubscriptionSnapshot | null, now: number = Da
 
 function currentUser(): { clinicId?: string; role?: string } {
   try {
-    return JSON.parse(localStorage.getItem('user') || '{}');
+    return JSON.parse(authStorage().getItem('user') || '{}');
   } catch {
     return {};
   }
@@ -73,7 +74,7 @@ export function markSubscriptionLapsed() {
 }
 
 export async function fetchSubscription(): Promise<SubscriptionSnapshot | null> {
-  const token = localStorage.getItem('token');
+  const token = authStorage().getItem('token');
   if (!token) return null;
   const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/status`, { headers: { Authorization: `Bearer ${token}` } });
   const data = await res.json();

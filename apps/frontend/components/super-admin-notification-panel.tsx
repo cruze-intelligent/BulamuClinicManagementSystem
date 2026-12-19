@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Bell, FilePenLine, MessageSquare, RefreshCw, UserRoundPlus } from 'lucide-react';
@@ -18,7 +19,7 @@ export function SuperAdminNotificationPanel({ pendingFacilities }: Props) {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const auth = { Authorization: `Bearer ${localStorage.getItem('token')}` };
+      const auth = { Authorization: `Bearer ${authStorage().getItem('token')}` };
       const [changesResponse, supportResponse] = await Promise.all([
         fetch(`${API}/super-admin/facility-changes`, { headers: auth }),
         fetch(`${API}/chat/super-admin/unread-count`, { headers: auth }),

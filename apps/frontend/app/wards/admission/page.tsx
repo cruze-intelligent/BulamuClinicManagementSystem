@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -64,7 +65,7 @@ type AdmissionView = {
 };
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 const when = (iso: string) => formatDayTime(iso);
 
 export default function AdmissionPage() {
@@ -368,11 +369,11 @@ function AdmissionChart() {
               {admission.dischargeSummary && <p className="whitespace-pre-wrap"><span className="font-medium">Summary:</span> {admission.dischargeSummary}</p>}
               {admission.followUpInstructions && <p className="whitespace-pre-wrap"><span className="font-medium">Follow-up:</span> {admission.followUpInstructions}</p>}
               <div className="flex flex-wrap gap-2 pt-1">
-                <Button size="sm" variant="outline" onClick={() => openPdfWithAuth(`${API}/admissions/${id}/discharge-summary`, localStorage.getItem('token'), `discharge-summary-${id.slice(0, 8)}.pdf`).catch((e) => alert(e.message))}>
+                <Button size="sm" variant="outline" onClick={() => openPdfWithAuth(`${API}/admissions/${id}/discharge-summary`, authStorage().getItem('token'), `discharge-summary-${id.slice(0, 8)}.pdf`).catch((e) => alert(e.message))}>
                   <Printer className="size-4" aria-hidden="true" /> Discharge summary
                 </Button>
                 {admission.referral && (
-                  <Button size="sm" variant="outline" onClick={() => openPdfWithAuth(`${API}/referrals/${admission.referral!.id}/letter`, localStorage.getItem('token'), 'referral.pdf').catch((e) => alert(e.message))}>
+                  <Button size="sm" variant="outline" onClick={() => openPdfWithAuth(`${API}/referrals/${admission.referral!.id}/letter`, authStorage().getItem('token'), 'referral.pdf').catch((e) => alert(e.message))}>
                     <Printer className="size-4" aria-hidden="true" /> Referral letter
                   </Button>
                 )}

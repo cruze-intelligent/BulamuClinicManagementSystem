@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Building2, ChevronDown, MessageCircle, Pin, Plus, Reply, Search, Send, ShieldCheck, Smile, ThumbsUp, Users } from 'lucide-react';
@@ -20,8 +21,8 @@ type Clinic = { id: string; name: string };
 const API = process.env.NEXT_PUBLIC_API_URL;
 const EMOJI = ['😀', '😊', '🙂', '😂', '🙏', '👍', '❤️', '🎉', '✅', '👏', '🤝', '💡', '🩺', '🌿', '☀️', '🙌'];
 const ROLE_LABEL: Record<string, string> = { ADMIN: 'Admin', DOCTOR: 'Doctor', NURSE: 'Nurse', PHARMACIST: 'Pharmacist', STAFF: 'Staff', LAB_TECH: 'Lab', RADIOGRAPHER: 'Imaging' };
-const authHeaders = (key: string) => ({ Authorization: `Bearer ${typeof window === 'undefined' ? '' : localStorage.getItem(key)}` });
-const identity = () => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } };
+const authHeaders = (key: string) => ({ Authorization: `Bearer ${typeof window === 'undefined' ? '' : authStorage().getItem(key)}` });
+const identity = () => { try { return JSON.parse(authStorage().getItem('user') || '{}'); } catch { return {}; } };
 
 function initials(name?: string | null) {
   return (name || '?').trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();

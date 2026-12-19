@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Loader2, Plus, Search, Tags, Trash2, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -28,7 +29,7 @@ type Takings = { total: number; count: number; scope: 'mine' | 'everyone'; byMet
 type Patient = { id: string; name: string; phone: string };
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const headers = (json = false) => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, ...(json ? { 'Content-Type': 'application/json' } : {}) });
+const headers = (json = false) => ({ Authorization: `Bearer ${authStorage().getItem('token')}`, ...(json ? { 'Content-Type': 'application/json' } : {}) });
 
 export default function BillsPage() {
   const { user, hasRole } = useAuth();
@@ -51,7 +52,7 @@ export default function BillsPage() {
   }, []);
 
   const load = useCallback(async () => {
-    const clinicId = JSON.parse(localStorage.getItem('user') || '{}').clinicId;
+    const clinicId = JSON.parse(authStorage().getItem('user') || '{}').clinicId;
     if (!clinicId) return;
     try {
       const params = new URLSearchParams();
@@ -212,7 +213,7 @@ function NewBill({ onClose, onCreated }: { onClose: () => void; onCreated: (id: 
   const { prices: priceList } = usePriceList();
 
   useEffect(() => {
-    const clinicId = JSON.parse(localStorage.getItem('user') || '{}').clinicId;
+    const clinicId = JSON.parse(authStorage().getItem('user') || '{}').clinicId;
     fetch(`${API}/patients/${clinicId}`, { headers: headers() })
       .then((r) => r.json())
       .then((data) => data.success && setPatients(data.patients))

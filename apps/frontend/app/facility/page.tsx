@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Trash2, Upload } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -37,7 +38,7 @@ export default function FacilityPage() {
   const loadHeading = async () => {
     if (!clinicId) return;
     try {
-      const res = await fetch(`${API}/clinics/${clinicId}/details`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/clinics/${clinicId}/details`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (data.success) {
         setHeading({ facilityCode: data.facility.facilityCode, phone: data.facility.phone, motto: data.facility.motto ?? '' });
@@ -55,7 +56,7 @@ export default function FacilityPage() {
     try {
       const res = await fetch(`${API}/clinics/${clinicId}/motto`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
         body: JSON.stringify({ motto }),
       });
       const data = await res.json().catch(() => ({}));
@@ -73,7 +74,7 @@ export default function FacilityPage() {
   const loadLogo = async () => {
     if (!clinicId) return;
     try {
-      const res = await fetch(`${API}/clinics/${clinicId}/logo`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/clinics/${clinicId}/logo`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       setLogoUrl(res.ok ? URL.createObjectURL(await res.blob()) : null);
     } catch {
       setLogoUrl(null);
@@ -102,7 +103,7 @@ export default function FacilityPage() {
       const image = optimised.dataUrl;
       const res = await fetch(`${API}/clinics/${clinicId}/logo`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
         body: JSON.stringify({ image }),
       });
       const data = await res.json().catch(() => ({}));
@@ -125,7 +126,7 @@ export default function FacilityPage() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch(`${API}/clinics/${clinicId}/logo`, { method: 'DELETE', headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/clinics/${clinicId}/logo`, { method: 'DELETE', headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       if (!res.ok) throw new Error('The logo could not be removed');
       setLogoUrl(null);
       if (clinicId) rememberFacilityLogo(clinicId, null);

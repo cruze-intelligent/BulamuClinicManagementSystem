@@ -12,6 +12,7 @@ import { generateFacilityCode, normalizePhoneKey, findDuplicateFacility, duplica
 import { buildCsv, sendCsv } from '../lib/csv';
 import bcrypt from 'bcrypt';
 import { sendRouteError } from '../lib/http-error';
+import { isOperatorDemo } from '../lib/operator-demo';
 
 const TRIAL_LENGTH_MS = 14 * 24 * 60 * 60 * 1000; // 2-week free trial
 const DEFAULT_SUBSCRIPTION_AMOUNT = 100000; // UGX/month
@@ -516,8 +517,10 @@ export async function clinicRoutes(fastify: FastifyInstance) {
 
     try {
       const select = { id: true, name: true, facilityCode: true, isActive: true } as const;
-      const existing = await prisma.clinic.findFirst({ where: { id, deletedAt: null }, select });
-      if (!existing) return reply.status(404).send({ error: 'Facility not found' });
+      const found = await prisma.clinic.findFirst({ where: { id, deletedAt: null }, select: { ...select, isDemo: true } });
+      if (!found) return reply.status(404).send({ error: 'Facility not found' });
+      if (isOperatorDemo(found)) return reply.status(409).send({ error: 'The permanent role preview cannot be suspended or closed' });
+      const { isDemo: _isDemo, ...existing } = found;
       if (existing.isActive === isActive) return { success: true, clinic: existing };
 
       const clinic = await prisma.$transaction(async (tx) => {
@@ -579,6 +582,7 @@ export async function clinicRoutes(fastify: FastifyInstance) {
         include: { users: { where: { role: 'SUPER_ADMIN' }, select: { id: true } } },
       });
       if (!clinic || clinic.deletedAt) return reply.status(404).send({ error: 'Facility not found' });
+      if (isOperatorDemo(clinic)) return reply.status(409).send({ error: 'The permanent role preview cannot be deleted' });
       if (clinic.users.length > 0) {
         return reply.status(400).send({ error: 'This facility hosts administrator accounts and cannot be deleted' });
       }

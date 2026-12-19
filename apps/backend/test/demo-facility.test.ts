@@ -5,6 +5,8 @@ import { resetDb } from './db';
 import { prisma } from '../src/lib/prisma';
 import { notifyStaff } from '../src/lib/notifications';
 import { setUsageTrackingEnabled } from '../src/lib/usage-tracking';
+import { closeExpiredDemos } from '../src/lib/demo-facility';
+import { OPERATOR_DEMO_CODE } from '../src/lib/operator-demo';
 
 const sendMailMock = vi.hoisted(() => vi.fn());
 vi.mock('../src/lib/mailer', async (importOriginal) => {
@@ -33,6 +35,68 @@ describe('demo facilities', () => {
   }
   const create = (token: string, email = 'admin@scholara.site') =>
     app.inject({ method: 'POST', url: '/super-admin/system/demo-facility', headers: authHeader(token), payload: { email } });
+
+  const preview = (token: string, role: string) =>
+    app.inject({ method: 'POST', url: '/super-admin/demos/role-preview', headers: authHeader(token), payload: { role } });
+
+  it('keeps one permanent, operator-only workspace with all facility roles and the Patient Portal', async () => {
+    const token = await operator();
+    const real = await seedClinic({ name: 'Real Clinic' });
+    const { user, password } = await seedUser({ clinicId: real.id, role: 'ADMIN' });
+    const realToken = (await loginAs(app, user.email, password)).token;
+    expect((await preview(realToken, 'NURSE')).statusCode).toBe(403);
+    expect((await preview(token, 'SUPER_ADMIN')).statusCode).toBe(400);
+    expect(await prisma.clinic.count({ where: { facilityCode: OPERATOR_DEMO_CODE } })).toBe(0);
+
+    const [admin, desk] = await Promise.all([preview(token, 'ADMIN'), preview(token, 'STAFF')]);
+    expect(admin.statusCode).toBe(200);
+    expect(admin.headers['cache-control']).toBe('no-store');
+    expect(desk.statusCode).toBe(200);
+    const clinic = await prisma.clinic.findUniqueOrThrow({ where: { facilityCode: OPERATOR_DEMO_CODE } });
+    expect(clinic).toMatchObject({ isDemo: true, demoExpiresAt: null });
+
+    const deskToken = desk.json().token;
+    const added = await app.inject({
+      method: 'POST', url: '/patients', headers: authHeader(deskToken),
+      payload: { name: 'Preview walk-in', phone: '0756000111', clinicId: clinic.id, sex: 'MALE' },
+    });
+    expect(added.statusCode).toBe(200);
+    for (const role of ['ADMIN', 'STAFF', 'DOCTOR', 'NURSE', 'PHARMACIST', 'LAB_TECH', 'RADIOGRAPHER']) {
+      const opened = await preview(token, role);
+      expect(opened.statusCode, role).toBe(200);
+      expect(opened.json().user).toMatchObject({ clinicId: clinic.id, role });
+      expect(opened.json().user).not.toHaveProperty('password');
+      const dashboard = await app.inject({ method: 'GET', url: `/dashboard/${clinic.id}`, headers: authHeader(opened.json().token) });
+      expect(dashboard.statusCode, role).toBe(200);
+    }
+    expect(await prisma.patient.count({ where: { clinicId: clinic.id, name: 'Preview walk-in' } })).toBe(1);
+    expect(await prisma.imagingRequest.count({ where: { clinicId: clinic.id } })).toBe(1);
+
+    const patient = await preview(token, 'PATIENT');
+    expect(patient.statusCode).toBe(200);
+    const portal = await app.inject({ method: 'GET', url: '/patient-portal/me', headers: authHeader(patient.json().token) });
+    expect(portal.statusCode).toBe(200);
+    expect(JSON.stringify(portal.json())).toContain('Malaria RDT');
+    expect((await app.inject({ method: 'POST', url: '/patient-portal/account/close', headers: authHeader(patient.json().token), payload: {} })).statusCode).toBe(403);
+
+    const adminHeaders = authHeader(admin.json().token);
+    expect((await app.inject({ method: 'GET', url: `/patients/${real.id}`, headers: adminHeaders })).statusCode).toBe(403);
+    expect((await app.inject({ method: 'GET', url: '/super-admin/demos', headers: adminHeaders })).statusCode).toBe(403);
+    for (const url of ['/billing/subscribe', '/users', '/chat/admin-support', '/comments']) {
+      expect((await app.inject({ method: 'POST', url, headers: adminHeaders, payload: {} })).statusCode, url).toBe(403);
+    }
+    expect((await app.inject({ method: 'POST', url: `/super-admin/demos/${clinic.id}/close`, headers: authHeader(token), payload: {} })).statusCode).toBe(404);
+    expect(await closeExpiredDemos(new Date('2099-01-01'))).toBe(0);
+    expect((await app.inject({ method: 'GET', url: '/super-admin/demos', headers: authHeader(token) })).json().demos).toEqual([]);
+    const stats = await app.inject({ method: 'GET', url: '/super-admin/analytics', headers: authHeader(token) });
+    expect(stats.statusCode).toBe(200);
+    expect(stats.json().analytics.adoption.portal).toMatchObject({ accounts: 0, activated: 0, createdInPeriod: 0 });
+    expect(sendMailMock).not.toHaveBeenCalled();
+
+    await prisma.user.updateMany({ where: { role: 'SUPER_ADMIN' }, data: { isActive: false } });
+    expect((await app.inject({ method: 'GET', url: `/dashboard/${clinic.id}`, headers: adminHeaders })).statusCode).toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/patient-portal/me', headers: authHeader(patient.json().token) })).statusCode).toBe(401);
+  });
 
   it('creates a private demo with a sign-in for every role, and emails them to the address given (not used as a login)', async () => {
     const res = await create(await operator());

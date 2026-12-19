@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, CheckCircle2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,15 +37,15 @@ function findTarget(target: string | undefined): HTMLElement | null {
 
 async function markCompleted() {
   try {
-    const raw = localStorage.getItem('user');
+    const raw = authStorage().getItem('user');
     if (raw) {
       const user = JSON.parse(raw);
       user.tourCompletedAt = new Date().toISOString();
-      localStorage.setItem('user', JSON.stringify(user));
+      authStorage().setItem('user', JSON.stringify(user));
     }
     await fetch(`${process.env.NEXT_PUBLIC_API_URL}/users/me/tour-completed`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      headers: { Authorization: `Bearer ${authStorage().getItem('token')}` },
     });
   } catch {
     // Offline: the local flag keeps it closed on this device; the server is told next time.

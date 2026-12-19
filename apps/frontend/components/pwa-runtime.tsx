@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, CircleAlert, Download, RefreshCw, TriangleAlert, Wifi, WifiOff } from 'lucide-react';
@@ -23,7 +24,7 @@ import { useStaffNotice } from '@/components/staff-notices';
 // nothing to send or download - syncing only slowed their pages down.
 function isPlatformAdmin() {
   try {
-    return JSON.parse(localStorage.getItem('user') || '{}').role === 'SUPER_ADMIN';
+    return JSON.parse(authStorage().getItem('user') || '{}').role === 'SUPER_ADMIN';
   } catch {
     return false;
   }
@@ -62,7 +63,7 @@ export function PwaRuntime({ showWidget = true }: { showWidget?: boolean }) {
   }, []);
 
   const syncData = useCallback(async (pull = true) => {
-    if (!showWidget || !navigator.onLine || !getCurrentClinicId() || !localStorage.getItem('token') || isPlatformAdmin()) return;
+    if (!showWidget || !navigator.onLine || !getCurrentClinicId() || !authStorage().getItem('token') || isPlatformAdmin()) return;
     pullRequested.current ||= pull;
     if (syncInFlight.current) { syncAgain.current = true; return; }
     syncInFlight.current = true;

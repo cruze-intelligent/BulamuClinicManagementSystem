@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, BedDouble, ClipboardList, Pill, RefreshCw } from 'lucide-react';
@@ -15,7 +16,7 @@ import { ChartControls, ChartPin } from '@/components/chart-controls';
 import { selectCharts, useChartView } from '@/lib/chart-view';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const headers = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 type Status = 'GIVEN' | 'REFUSED' | 'WITHHELD' | 'NOT_AVAILABLE';
 type Order = {
   id: string; medication: string; strength: string | null; dose: string; route: string | null;

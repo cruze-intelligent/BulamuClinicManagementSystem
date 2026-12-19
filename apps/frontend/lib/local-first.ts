@@ -1,3 +1,4 @@
+import { authStorage, previewRole } from '@/lib/session-storage';
 import type { Allergy, AllergyStatus } from "./allergy";
 import { assertCanSave, markSubscriptionLapsed, SubscriptionRequiredError } from "./subscription-state";
 import { rememberServerTime, serverNowIso } from "./time";
@@ -216,7 +217,7 @@ function getApiUrl() {
 }
 
 function getAuthHeaders() {
-  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const token = typeof window !== "undefined" ? authStorage().getItem("token") : null;
   return {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -226,7 +227,7 @@ function getAuthHeaders() {
 export function getCurrentUser(): StoredUser {
   if (typeof window === "undefined") return {};
   try {
-    return JSON.parse(localStorage.getItem("user") || "{}");
+    return JSON.parse(authStorage().getItem("user") || "{}");
   } catch {
     return {};
   }
@@ -250,7 +251,7 @@ export function subscribeToLocalChanges(callback: () => void) {
 
 function openDb() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open(previewRole() ? `${DB_NAME}-role-preview` : DB_NAME, DB_VERSION);
     let settled = false;
     const fail = (error: unknown) => {
       if (settled) return;
@@ -1129,7 +1130,7 @@ const ENTITY_WORDS: Record<string, string> = {
 /** Changes the server refused, newest first. */
 export function listRejectedChanges(): RejectedChange[] {
   try {
-    return JSON.parse(localStorage.getItem(REJECTED_KEY) || "[]") as RejectedChange[];
+    return JSON.parse(authStorage().getItem(REJECTED_KEY) || "[]") as RejectedChange[];
   } catch {
     return [];
   }
@@ -1137,7 +1138,7 @@ export function listRejectedChanges(): RejectedChange[] {
 
 export function dismissRejectedChange(mutationId: string) {
   try {
-    localStorage.setItem(REJECTED_KEY, JSON.stringify(listRejectedChanges().filter((c) => c.mutationId !== mutationId)));
+    authStorage().setItem(REJECTED_KEY, JSON.stringify(listRejectedChanges().filter((c) => c.mutationId !== mutationId)));
   } catch {
     // Storage blocked: nothing to forget.
   }
@@ -1148,7 +1149,7 @@ function rememberRejected(changes: RejectedChange[]) {
   if (!changes.length) return;
   try {
     const kept = listRejectedChanges().filter((c) => !changes.some((n) => n.mutationId === c.mutationId));
-    localStorage.setItem(REJECTED_KEY, JSON.stringify([...changes, ...kept].slice(0, 100)));
+    authStorage().setItem(REJECTED_KEY, JSON.stringify([...changes, ...kept].slice(0, 100)));
   } catch {
     // Storage full or blocked: the server's log still has them.
   }
@@ -1259,7 +1260,7 @@ export function flushSyncQueue(): Promise<PushSyncResult> {
 async function flushOnce() {
   const apiUrl = getApiUrl();
   const clinicId = getCurrentClinicId();
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
+  const token = typeof window !== 'undefined' ? authStorage().getItem('token') : null;
   if (!apiUrl || !clinicId || !token || typeof navigator === "undefined" || !navigator.onLine) {
     return { synced: 0, pending: await countPendingMutations() };
   }
@@ -1275,7 +1276,7 @@ async function flushOnce() {
   let synced = 0;
   let deferredReason: PushSyncResult['deferredReason'];
   for (const batch of syncBatches(operations)) {
-    if (!navigator.onLine || getCurrentClinicId() !== clinicId || localStorage.getItem('token') !== token) break;
+    if (!navigator.onLine || getCurrentClinicId() !== clinicId || authStorage().getItem('token') !== token) break;
     const pushedAt = Date.now();
     const deadline = requestDeadline(60_000);
     let response: Response;
@@ -1346,13 +1347,13 @@ async function flushOnce() {
 
 function rememberMyDuties(me: { extraRoles?: string[]; canVerifyLab?: boolean; hiddenSections?: string[] }) {
   try {
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    const user = JSON.parse(authStorage().getItem('user') || 'null');
     if (!user) return;
     const extraRoles = Array.isArray(me.extraRoles) ? me.extraRoles : [];
     const canVerifyLab = !!me.canVerifyLab;
     const hiddenSections = Array.isArray(me.hiddenSections) ? me.hiddenSections : [];
     if (JSON.stringify(user.extraRoles ?? []) === JSON.stringify(extraRoles) && !!user.canVerifyLab === canVerifyLab && JSON.stringify(user.hiddenSections ?? []) === JSON.stringify(hiddenSections)) return;
-    localStorage.setItem('user', JSON.stringify({ ...user, extraRoles, canVerifyLab, hiddenSections }));
+    authStorage().setItem('user', JSON.stringify({ ...user, extraRoles, canVerifyLab, hiddenSections }));
     emitLocalChange();
   } catch {
     // Storage blocked: the next sign-in carries them.

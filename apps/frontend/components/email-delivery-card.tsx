@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Mail, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,7 @@ export function EmailDeliveryCard({ initial }: { initial: MailStatus }) {
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/super-admin/system/test-email`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { Authorization: `Bearer ${authStorage().getItem('token')}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');

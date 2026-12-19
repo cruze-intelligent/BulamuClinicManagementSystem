@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { FilePenLine, Loader2, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -31,7 +32,7 @@ export function FacilityChangeReviews() {
 
   const load = async () => {
     try {
-      const res = await fetch(`${API}/super-admin/facility-changes`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/super-admin/facility-changes`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (data.success) setChanges(data.changes);
     } catch {
@@ -56,7 +57,7 @@ export function FacilityChangeReviews() {
     try {
       const res = await fetch(`${API}/super-admin/facility-changes/${change.id}/${decision}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
         body: JSON.stringify(note ? { note } : {}),
       });
       const data = await res.json().catch(() => ({}));

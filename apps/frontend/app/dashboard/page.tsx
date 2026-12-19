@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -32,8 +33,8 @@ export default function Dashboard() {
   }, []);
 
   const fetchDashboard = async () => {
-    const token = localStorage.getItem('token');
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    const token = authStorage().getItem('token');
+    const user = JSON.parse(authStorage().getItem('user') || '{}');
 
     if (!token || !user.clinicId) {
       setLoading(false);

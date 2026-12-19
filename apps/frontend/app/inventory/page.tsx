@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Ban, ClipboardCheck, History, Minus, PackagePlus, Pencil, Plus, Search, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -55,7 +56,7 @@ export default function InventoryPage() {
     if (!clinicId || !navigator.onLine) return;
     const askedAt = Date.now();
     try {
-      const res = await fetch(`${API}/inventory/${clinicId}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/inventory/${clinicId}`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (data.success && Array.isArray(data.medicines) && changedAt.current < askedAt) await replaceInventory(clinicId, data.medicines);
     } catch (err) {
@@ -102,7 +103,7 @@ export default function InventoryPage() {
     try {
       const res = await fetch(`${API}/inventory/${item.id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${authStorage().getItem('token')}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ note: note || undefined }),
       });
       const data = await res.json().catch(() => ({}));

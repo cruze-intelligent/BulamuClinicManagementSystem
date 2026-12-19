@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -59,7 +60,7 @@ export default function SyncActivityPage() {
 
   const fetchActivity = (actorUserId?: string) => {
     if (!signedIn) return;
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const headers = { Authorization: `Bearer ${token}` };
 
     const requests: Promise<any>[] = [fetch(auditUrl(actorUserId), { headers }).then((r) => r.json())];
@@ -109,7 +110,7 @@ export default function SyncActivityPage() {
       const filename = scope === 'actor'
         ? `bulamu-activity-${(actors.find(([id]) => id === actorFilter)?.[1] || actorFilter).replace(/[^\w-]+/g, '-')}.csv`
         : isSuperAdmin ? 'bulamu-platform-activity.csv' : isAdmin ? 'bulamu-facility-activity.csv' : 'bulamu-my-activity.csv';
-      await downloadWithAuth(url, localStorage.getItem('token'), filename);
+      await downloadWithAuth(url, authStorage().getItem('token'), filename);
     } catch (err: any) {
       alert(err.message || 'Error exporting activity');
     } finally {

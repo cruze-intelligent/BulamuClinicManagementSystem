@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -123,10 +124,10 @@ export default function LoginPage() {
 
       if (data.success) {
         try {
-          localStorage.setItem('token', data.token);
-          localStorage.setItem('user', JSON.stringify(data.user));
+          authStorage().setItem('token', data.token);
+          authStorage().setItem('user', JSON.stringify(data.user));
         } catch {
-          try { localStorage.removeItem('token'); localStorage.removeItem('user'); } catch { /* Storage is blocked. */ }
+          try { authStorage().removeItem('token'); authStorage().removeItem('user'); } catch { /* Storage is blocked. */ }
           setError(`Bulamu accepted your sign-in. ${SESSION_STORAGE_MESSAGE}`);
           return;
         }

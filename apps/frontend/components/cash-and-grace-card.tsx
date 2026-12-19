@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Banknote, CalendarClock, FileDown, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,7 @@ const API = process.env.NEXT_PUBLIC_API_URL;
 async function post(path: string, body: object) {
   const res = await fetch(`${API}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -55,7 +56,7 @@ export function CashAndGraceCard({ facilities, onChanged }: { facilities: Billin
 
   const loadPending = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/billing/pesapal/pending`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/billing/pesapal/pending`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (res.ok && data.success) setPending(data.payments);
     } catch {
@@ -252,7 +253,7 @@ export function CashAndGraceCard({ facilities, onChanged }: { facilities: Billin
             {busy ? 'Recording...' : 'Record payment'}
           </Button>
           {lastReceipt && (
-            <Button type="button" variant="outline" onClick={() => downloadWithAuth(`${API}${lastReceipt.path}`, localStorage.getItem('token'), `bulamu-receipt-${lastReceipt.name}.pdf`).catch(() => {})}>
+            <Button type="button" variant="outline" onClick={() => downloadWithAuth(`${API}${lastReceipt.path}`, authStorage().getItem('token'), `bulamu-receipt-${lastReceipt.name}.pdf`).catch(() => {})}>
               <FileDown className="size-4" aria-hidden="true" /> Receipt for {lastReceipt.name}
             </Button>
           )}

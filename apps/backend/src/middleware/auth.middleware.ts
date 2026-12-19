@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { passwordStamp } from '../lib/session';
 import { trackUserActivity } from '../lib/usage-tracking';
 import { demoHasEnded } from '../lib/demo-facility';
+import { isOperatorDemo, operatorPreviewBlocks, PREVIEW_BLOCKED_MESSAGE, type OperatorPreview, validOperatorPreview } from '../lib/operator-demo';
 
 /**
  * Verifies the JWT and re-checks the account/facility is still active.
@@ -38,10 +39,15 @@ export async function verifyStaffSession(request: FastifyRequest, reply: Fastify
   const authUser = request.user as AuthUser;
   const user = await prisma.user.findUnique({
     where: { id: authUser.userId },
-    select: { isActive: true, password: true, role: true, extraRoles: true, canVerifyLab: true, clinic: { select: { isActive: true, registrationStatus: true, deletedAt: true, isDemo: true, demoExpiresAt: true } } },
+    select: { clinicId: true, isActive: true, password: true, role: true, extraRoles: true, canVerifyLab: true, clinic: { select: { facilityCode: true, isActive: true, registrationStatus: true, deletedAt: true, isDemo: true, demoExpiresAt: true } } },
   });
   if (!user || !user.isActive || !user.clinic || user.clinic.deletedAt || demoHasEnded(user.clinic)) {
     reply.status(401).send({ error: 'Account no longer active', reason: 'SESSION_ENDED' });
+    return false;
+  }
+  const preview = isOperatorDemo(user.clinic);
+  if (preview !== !!authUser.operatorPreview || (preview && (user.clinicId !== authUser.clinicId || !await validOperatorPreview(authUser.operatorPreview)))) {
+    reply.status(401).send({ error: 'The role preview session has ended', reason: 'SESSION_ENDED' });
     return false;
   }
   // The password was changed or reset since this session began - sign it out.
@@ -64,6 +70,10 @@ export async function verifyStaffSession(request: FastifyRequest, reply: Fastify
     reply.status(401).send({ error: 'Facility account is not active', reason: 'SESSION_ENDED' });
     return false;
   }
+  if (preview && operatorPreviewBlocks(request)) {
+    reply.status(403).send({ error: PREVIEW_BLOCKED_MESSAGE });
+    return false;
+  }
 
   // A valid, active session: note that this person is using the app today.
   trackUserActivity({ id: authUser.userId, clinicId: authUser.clinicId });
@@ -80,6 +90,8 @@ export type AuthUser = {
   userId: string;
   clinicId: string;
   role: string;
+  exp?: number;
+  operatorPreview?: OperatorPreview;
   /** Read from the account on every request (see verifyStaffSession), so a change applies at once. */
   extraRoles?: string[];
   canVerifyLab?: boolean;

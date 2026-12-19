@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -61,7 +62,7 @@ export default function BillingPage() {
   const [showFacilityDetails, setShowFacilityDetails] = useState(false);
 
   const fetchStatus = async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const [statusRes, paymentsRes] = await Promise.all([
         fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/status`, {
@@ -91,7 +92,7 @@ export default function BillingPage() {
   }, []);
 
   const downloadReceipt = async (paymentId: string) => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     setDownloadingReceiptId(paymentId);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/receipts/${paymentId}/pdf`, {
@@ -117,7 +118,7 @@ export default function BillingPage() {
   const handleSubscribe = async () => {
     setSubscribing(true);
     setError('');
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/subscribe`, {
         method: 'POST',
@@ -139,7 +140,7 @@ export default function BillingPage() {
   const facilityCode = (() => {
     if (typeof window === 'undefined') return null;
     try {
-      return JSON.parse(localStorage.getItem('user') || '{}')?.clinic?.facilityCode || null;
+      return JSON.parse(authStorage().getItem('user') || '{}')?.clinic?.facilityCode || null;
     } catch {
       return null;
     }
@@ -148,7 +149,7 @@ export default function BillingPage() {
   const clinicId = (() => {
     if (typeof window === 'undefined') return null;
     try {
-      return JSON.parse(localStorage.getItem('user') || '{}')?.clinicId || null;
+      return JSON.parse(authStorage().getItem('user') || '{}')?.clinicId || null;
     } catch {
       return null;
     }

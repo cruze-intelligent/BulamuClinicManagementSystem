@@ -1,9 +1,11 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 import { prisma } from '../lib/prisma';
+import { isOperatorDemo, operatorPreviewBlocks, PREVIEW_BLOCKED_MESSAGE, type OperatorPreview, validOperatorPreview } from '../lib/operator-demo';
 
 export type PatientAuthUser = {
   kind: 'patient';
   patientAccountId: string;
+  operatorPreview?: OperatorPreview;
 };
 
 export function getPatientAuthUser(request: FastifyRequest): PatientAuthUser {
@@ -32,9 +34,16 @@ export async function authenticatePatient(request: FastifyRequest, reply: Fastif
   // not just once it naturally expires.
   const account = await prisma.patientAccount.findUnique({
     where: { id: claims.patientAccountId },
-    select: { status: true },
+    select: { status: true, createdByClinic: { select: { isDemo: true, facilityCode: true } } },
   });
   if (!account || account.status !== 'ACTIVE') {
     return reply.status(401).send({ error: 'Account no longer active' });
+  }
+  const preview = isOperatorDemo(account.createdByClinic);
+  if (preview !== !!claims.operatorPreview || (preview && !await validOperatorPreview(claims.operatorPreview))) {
+    return reply.status(401).send({ error: 'The role preview session has ended', reason: 'SESSION_ENDED' });
+  }
+  if (preview && operatorPreviewBlocks(request)) {
+    return reply.status(403).send({ error: PREVIEW_BLOCKED_MESSAGE });
   }
 }

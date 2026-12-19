@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -42,7 +43,7 @@ export default function AppointmentsPage() {
     const clinicId = getCurrentClinicId();
     if (!clinicId || !navigator.onLine) return;
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/appointment-requests/${clinicId}?status=PENDING`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -67,7 +68,7 @@ export default function AppointmentsPage() {
     const user = getCurrentUser();
     setSubmitting(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/appointment-requests/${requestId}/accept`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -88,7 +89,7 @@ export default function AppointmentsPage() {
     if (!confirm('Decline this appointment request?')) return;
     setSubmitting(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/appointment-requests/${requestId}/decline`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -120,7 +121,7 @@ export default function AppointmentsPage() {
     if (!clinicId || !navigator.onLine) return;
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/appointments/${clinicId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { Authorization: `Bearer ${authStorage().getItem('token')}` },
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.appointments)) await cacheAppointments(data.appointments);

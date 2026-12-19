@@ -122,6 +122,7 @@ const notDemo = {
   clinic: Prisma.sql`AND NOT "isDemo"`,
   byClinic: Prisma.sql`AND "clinicId" NOT IN ${DEMO_CLINICS}`,
   byOptionalClinic: Prisma.sql`AND ("clinicId" IS NULL OR "clinicId" NOT IN ${DEMO_CLINICS})`,
+  byPortalCreator: Prisma.sql`AND "createdByClinicId" NOT IN ${DEMO_CLINICS}`,
   byPatient: Prisma.sql`AND "patientId" NOT IN ${DEMO_PATIENTS}`,
   byConsultation: Prisma.sql`AND "consultationId" NOT IN (SELECT "id" FROM "Consultation" WHERE "patientId" IN ${DEMO_PATIENTS})`,
   byReferrer: Prisma.sql`AND "fromClinicId" NOT IN ${DEMO_CLINICS}`,
@@ -279,11 +280,11 @@ export async function buildAnalytics(days: number, now: Date = new Date()) {
         (SELECT count(*)::int FROM "Consultation" c WHERE c."deletedAt" IS NULL AND c."patientId" NOT IN ${DEMO_PATIENTS}
             AND c."createdAt" >= ${range.fromTs} AND c."createdAt" < ${range.toTs}) AS total
     `),
-    prisma.patientAccount.count({ where: { status: { not: 'CLOSED' } } }),
-    prisma.patientAccount.count({ where: { status: { not: 'CLOSED' }, mustResetPassword: false } }),
-    countBetween('PatientAccount', 'createdAt', range.fromTs, range.toTs),
+    prisma.patientAccount.count({ where: { status: { not: 'CLOSED' }, createdByClinic: { isDemo: false } } }),
+    prisma.patientAccount.count({ where: { status: { not: 'CLOSED' }, mustResetPassword: false, createdByClinic: { isDemo: false } } }),
+    countBetween('PatientAccount', 'createdAt', range.fromTs, range.toTs, notDemo.byPortalCreator),
     prisma.document.count({ where: { uploadedByUserId: { not: null }, createdAt: { gte: range.fromTs, lt: range.toTs }, clinic: { isDemo: false } } }),
-    prisma.document.count({ where: { uploadedByPatientAccountId: { not: null }, createdAt: { gte: range.fromTs, lt: range.toTs } } }),
+    prisma.document.count({ where: { uploadedByPatientAccount: { is: { createdByClinic: { isDemo: false } } }, createdAt: { gte: range.fromTs, lt: range.toTs } } }),
     prisma.appointment.groupBy({ by: ['status'], where: { deletedAt: null, createdAt: { gte: range.fromTs, lt: range.toTs }, clinicId: { notIn: await demoClinicIds() } }, _count: true }),
     countBetween('LabTest', 'createdAt', range.fromTs, range.toTs, notDeletedOrDemo(notDemo.byPatient)),
     countBetween('Referral', 'createdAt', range.fromTs, range.toTs, notDemo.byReferrer),

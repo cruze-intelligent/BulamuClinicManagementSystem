@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -44,7 +45,7 @@ export default function PatientPortalDashboardPage() {
     setLoadError('');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/me`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('patientToken')}` },
+        headers: { Authorization: `Bearer ${authStorage().getItem('patientToken')}` },
       });
       // The sign-in has run out (or the account was closed): back to sign-in, saying why.
       if (res.status === 401) {

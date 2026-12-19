@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Card } from '@/components/ui/card';
@@ -100,7 +101,7 @@ function PatientHistoryContent() {
   const [creatingPortalAccount, setCreatingPortalAccount] = useState(false);
 
   const fetchPortalAccount = useCallback(async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/portal-account`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -114,7 +115,7 @@ function PatientHistoryContent() {
 
   const handleResendInvitation = async () => {
     setResendingInvite(true);
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/portal-account/resend`, {
         method: 'POST',
@@ -133,7 +134,7 @@ function PatientHistoryContent() {
   const handleCreatePortalAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingPortalAccount(true);
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
 
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/portal-account`, {
@@ -155,7 +156,7 @@ function PatientHistoryContent() {
   };
 
   const fetchDocuments = useCallback(async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patientId}/documents`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -179,7 +180,7 @@ function PatientHistoryContent() {
       return;
     }
 
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const formData = new FormData();
     formData.append('category', uploadCategory);
     formData.append('file', file);
@@ -203,7 +204,7 @@ function PatientHistoryContent() {
   };
 
   const handleDownloadDocument = async (docId: string, fileName: string) => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     setDownloadingDocId(docId);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/documents/${docId}/download`, {
@@ -231,7 +232,7 @@ function PatientHistoryContent() {
   const handlePrintPrescription = async (consultationId: string) => {
     setPrintingRxId(consultationId);
     try {
-      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/consultations/${consultationId}/prescription/pdf`, localStorage.getItem('token'));
+      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/consultations/${consultationId}/prescription/pdf`, authStorage().getItem('token'));
     } catch (error: any) {
       alert(error.message);
     } finally {
@@ -241,7 +242,7 @@ function PatientHistoryContent() {
 
   const handleViewDocument = async (docId: string) => {
     try {
-      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/documents/${docId}/download`, localStorage.getItem('token'));
+      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/documents/${docId}/download`, authStorage().getItem('token'));
     } catch (error: any) {
       alert(error.message);
     }
@@ -249,7 +250,7 @@ function PatientHistoryContent() {
 
   const handleDeleteDocument = async (docId: string) => {
     if (!confirm('Delete this document? This cannot be undone.')) return;
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     setDeletingDocId(docId);
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/documents/${docId}`, {
@@ -267,7 +268,7 @@ function PatientHistoryContent() {
   };
 
   const fetchPatientHistory = useCallback(async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const headers = { Authorization: `Bearer ${token}` };
 
     try {
@@ -320,7 +321,7 @@ function PatientHistoryContent() {
     if (!validation.valid) return;
 
     setRhSaving(true);
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
 
     try {
       const res = await fetch(

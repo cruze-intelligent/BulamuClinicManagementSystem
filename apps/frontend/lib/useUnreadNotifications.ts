@@ -1,3 +1,4 @@
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 
 // Fired by pages that change a sidebar count, so its badge updates immediately
@@ -16,7 +17,7 @@ export function useUnreadNotifications(endpoint: string, tokenKey: string, enabl
 
   const refresh = useCallback(async () => {
     if (!enabled || typeof navigator === 'undefined' || !navigator.onLine || document.visibilityState === 'hidden') return;
-    const token = localStorage.getItem(tokenKey);
+    const token = authStorage().getItem(tokenKey);
     if (!token) return;
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}${endpoint}`, {

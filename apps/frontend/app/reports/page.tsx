@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ChartBoard } from '@/components/chart-board';
 
 import { useCallback, useEffect, useState } from 'react';
@@ -21,7 +22,7 @@ const TABS: Array<{ value: Tab; label: string }> = [
 ];
 const API = process.env.NEXT_PUBLIC_API_URL;
 const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(Date.UTC(2026, i, 1)).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' }));
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 // "DEPO_PROVERA" reads "Depo provera"; a short abbreviation (ANC, HIV) stays as it is.
 const label = (text: string) => (/^[A-Z]{2,4}$/.test(text) ? text : text.replaceAll('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()));
 
@@ -71,7 +72,7 @@ export default function ReportsPage() {
     setPdfBusy(true);
     setMessage(null);
     try {
-      const { emailedTo } = await downloadWithAuth(`${API}/reports/monthly/${getCurrentClinicId()}/pdf?month=${month}&year=${year}`, localStorage.getItem('token'), `monthly-report-${year}-${String(month).padStart(2, '0')}.pdf`);
+      const { emailedTo } = await downloadWithAuth(`${API}/reports/monthly/${getCurrentClinicId()}/pdf?month=${month}&year=${year}`, authStorage().getItem('token'), `monthly-report-${year}-${String(month).padStart(2, '0')}.pdf`);
       setMessage({ tone: 'ok', text: reportReadyMessage('Monthly report', emailedTo) });
     } catch (error: any) {
       setMessage({ tone: 'error', text: error.message || 'The report could not be prepared - please try again.' });

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useRef, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -30,7 +31,7 @@ export default function ConsultationsPage() {
     try {
       await openDocumentPreview(
         `${process.env.NEXT_PUBLIC_API_URL}/consultations/${consultationId}/prescription/pdf`,
-        localStorage.getItem('token')
+        authStorage().getItem('token')
       );
     } catch (error: any) {
       alert(error.message);

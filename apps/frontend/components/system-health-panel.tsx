@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ChartBoard } from '@/components/chart-board';
 
 import { useEffect, useState } from 'react';
@@ -64,7 +65,7 @@ export function SystemHealthPanel() {
     (async () => {
       try {
         const response = await fetch(process.env.NEXT_PUBLIC_API_URL + '/super-admin/system', {
-          headers: { Authorization: 'Bearer ' + localStorage.getItem('token') },
+          headers: { Authorization: 'Bearer ' + authStorage().getItem('token') },
           signal: controller.signal,
           cache: 'no-store',
         });

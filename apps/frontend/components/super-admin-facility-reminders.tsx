@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Mail, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,7 +36,7 @@ export function SuperAdminFacilityReminders() {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${API}/super-admin/facility-reminders`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const response = await fetch(`${API}/super-admin/facility-reminders`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'Could not load inactive facilities');
       const rows = (data.facilities as FacilityCandidate[]).sort((a, b) => b.idleDays - a.idleDays || a.name.localeCompare(b.name));
@@ -58,7 +59,7 @@ export function SuperAdminFacilityReminders() {
     try {
       const response = await fetch(`${API}/super-admin/facility-reminders/${selected.id}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
         body: JSON.stringify({ kind }),
       });
       const data = await response.json();

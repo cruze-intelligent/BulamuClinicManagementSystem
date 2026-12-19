@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -15,7 +16,7 @@ import { WARD_TYPES, wardTypeLabel } from '@/lib/wards';
 import { activeDepartments, departmentName, knownDepartments, type Department } from '@/lib/departments';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 
 type Ward = { id: string; name: string; type: string; beds: number; occupied: number; isActive: boolean; departmentId?: string | null };
 type Admission = {

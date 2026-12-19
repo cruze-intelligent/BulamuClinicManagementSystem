@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -24,7 +25,7 @@ export function ClosePatientAccount() {
     setError('');
     setClosing(true);
     try {
-      const token = localStorage.getItem('patientToken');
+      const token = authStorage().getItem('patientToken');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/account/close`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

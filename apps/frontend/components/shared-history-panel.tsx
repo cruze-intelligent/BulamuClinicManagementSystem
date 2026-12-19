@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { History, Lock, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -9,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { formatDate } from '@/lib/time';
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 const date = (iso: string) => formatDate(iso);
 
 type Status = { linked: boolean; otherFacilities: number; share: { id: string; status: 'REQUESTED' | 'APPROVED'; requestedAt: string; approvedAt: string | null } | null };

@@ -1,3 +1,4 @@
+import { authStorage } from '@/lib/session-storage';
 // SUPER_ADMIN lands on /super-admin (matching the login redirect); every
 // other signed-in role lands on /dashboard; a signed-out visitor goes home.
 export function getHomePath(user: { role?: string } | null): string {
@@ -10,7 +11,7 @@ type Auth = { user: AuthUser; hasRole: (...roles: string[]) => boolean };
 
 const SIGNED_OUT: Auth = { user: null, hasRole: () => false };
 
-// The signed-in user lives in localStorage and is read on every call. If each
+// The signed-in user is read from the current session storage on every call. If each
 // call built a fresh object and a fresh hasRole function, any component listing
 // them in a useEffect dependency array would re-run that effect on every render
 // - refetching its data, changing state, and rendering again, forever (pages
@@ -32,7 +33,7 @@ export function useAuth(): Auth {
   if (typeof window === 'undefined') return SIGNED_OUT;
 
   let raw: string | null = null;
-  try { raw = localStorage.getItem('user'); } catch { /* Blocked storage behaves as signed out. */ }
+  try { raw = authStorage().getItem('user'); } catch { /* Blocked storage behaves as signed out. */ }
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     const user = parse(raw);

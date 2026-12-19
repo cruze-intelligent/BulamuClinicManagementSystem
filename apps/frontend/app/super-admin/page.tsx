@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -11,6 +12,7 @@ import {
   Crown,
   DatabaseZap,
   Eye,
+  FlaskConical,
   MessageSquare,
   PauseCircle,
   PlayCircle,
@@ -108,7 +110,7 @@ export default function SuperAdminPage() {
   const [detailsFacilityId, setDetailsFacilityId] = useState<string | null>(null);
 
   const fetchOverview = async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     setLoading(true);
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/super-admin/overview`, {
@@ -122,7 +124,7 @@ export default function SuperAdminPage() {
   };
 
   const fetchPending = async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/super-admin/pending-clinics`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -131,7 +133,7 @@ export default function SuperAdminPage() {
   };
 
   const fetchFeedback = async () => {
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/super-admin/feedback`, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -169,7 +171,7 @@ export default function SuperAdminPage() {
     try {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/clinics/${facility.id}/${decision}`, {
         method: 'PATCH',
-        headers: { ...(decision === 'reject' ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { ...(decision === 'reject' ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${authStorage().getItem('token')}` },
         ...(decision === 'reject' ? { body: JSON.stringify({ reason }) } : {}),
       });
       const data = await response.json().catch(() => ({}));
@@ -200,7 +202,7 @@ export default function SuperAdminPage() {
 
   const createFacility = async (e: React.FormEvent) => {
     e.preventDefault();
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
 
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/clinics/register`, {
       method: 'POST',
@@ -236,7 +238,7 @@ export default function SuperAdminPage() {
       return;
     }
 
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/clinics/${facility.id}/status`, {
       method: 'PATCH',
       headers: {
@@ -265,7 +267,7 @@ export default function SuperAdminPage() {
       return;
     }
 
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/clinics/${facility.id}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -284,7 +286,7 @@ export default function SuperAdminPage() {
         : `${facility.name} is on the standard plan. Click OK to set it up with a custom plan, or Cancel to leave it standard.`
     );
 
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
 
     if (!wantsCustom) {
       if (!isCustom) return;
@@ -335,10 +337,17 @@ export default function SuperAdminPage() {
             Approve new registrations, look after the facilities already using Bulamu, and manage their trials and plans.
           </p>
         </div>
-        <Button onClick={() => setShowForm((value) => !value)}>
-          <Plus className="size-4" aria-hidden="true" />
-          {showForm ? 'Close form' : 'Add a facility'}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/super-admin/demos/#role-preview">
+              <FlaskConical className="size-4" aria-hidden="true" /> Preview a role
+            </Link>
+          </Button>
+          <Button onClick={() => setShowForm((value) => !value)}>
+            <Plus className="size-4" aria-hidden="true" />
+            {showForm ? 'Close form' : 'Add a facility'}
+          </Button>
+        </div>
       </header>
 
       <section className="grid gap-3 md:grid-cols-3 xl:grid-cols-6">

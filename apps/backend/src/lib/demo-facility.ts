@@ -1,9 +1,11 @@
 import bcrypt from 'bcrypt';
-import { randomInt } from 'crypto';
-import { prisma } from './prisma';
+import { randomInt, randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
+import { isUniqueConstraintError, prisma } from './prisma';
 import { generateFacilityCode, normalizePhoneKey } from './facility';
 import { roleTitle } from './document-signer';
 import { generatePortableId } from './patient-account';
+import { OPERATOR_DEMO_CODE, isOperatorDemo } from './operator-demo';
 
 // Demonstration facilities for showing Bulamu to prospective clients. Every
 // demo is private to the one person it was sent to: its own facility, made-up
@@ -29,6 +31,10 @@ const STAFF = [
   { key: 'pharmacist', role: 'PHARMACIST', name: 'Brian Mugisha' },
   { key: 'nurse', role: 'NURSE', name: 'Sr Prossy Namubiru' },
 ] as const;
+
+const IMAGING_STAFF = { key: 'imaging', role: 'RADIOGRAPHER', name: 'Sarah Auma' } as const;
+export const OPERATOR_DEMO_ROLES = [...STAFF.map(({ role }) => role), IMAGING_STAFF.role, 'PATIENT'] as const;
+type DemoDb = typeof prisma | Prisma.TransactionClient;
 
 export type DemoAccount = { role: string; roleTitle: string; name: string; email: string };
 export type DemoPatientAccount = { name: string; email: string; portableId: string };
@@ -100,12 +106,60 @@ export async function createDemoFacility(now: Date = new Date()): Promise<DemoRe
   const password = demoPassword();
   const hash = await bcrypt.hash(password, 10);
   const expiresAt = new Date(now.getTime() + DEMO_DAYS * DAY);
+  const demo = await provisionDemo({ demoCode, hash, expiresAt, now, facilityCode: await generateFacilityCode() });
+  return { ...demo, demoCode, password, expiresAt };
+}
 
+/** Created on the first launch only; never hands out a reusable password. */
+export async function getOrCreateOperatorDemo(): Promise<string> {
+  const find = () => prisma.clinic.findUnique({
+    where: { facilityCode: OPERATOR_DEMO_CODE },
+    select: { id: true, isDemo: true, facilityCode: true, isActive: true, deletedAt: true, demoExpiresAt: true },
+  });
+  const existingId = (clinic: Awaited<ReturnType<typeof find>>) => {
+    if (!clinic || !isOperatorDemo(clinic) || !clinic.isActive || clinic.deletedAt || clinic.demoExpiresAt) {
+      throw new Error('The role preview facility is unavailable');
+    }
+    return clinic.id;
+  };
+  const existing = await find();
+  if (existing) return existingId(existing);
+
+  try {
+    const demo = await provisionDemo({
+      demoCode: 'operator', hash: await bcrypt.hash(randomUUID(), 10), expiresAt: null,
+      now: new Date(), facilityCode: OPERATOR_DEMO_CODE,
+    });
+    return demo.clinicId;
+  } catch (error) {
+    // Two operators can open the preview simultaneously. The unique facility
+    // code makes the second provision wait for the first transaction to commit.
+    if (isUniqueConstraintError(error)) return existingId(await find());
+    throw error;
+  }
+}
+
+async function provisionDemo({ demoCode, hash, expiresAt, now, facilityCode }: {
+  demoCode: string; hash: string; expiresAt: Date | null; now: Date; facilityCode: string;
+}) {
+  const partnerCode = await generateFacilityCode();
+  const portableId = await generatePortableId();
+  const operatorDemo = facilityCode === OPERATOR_DEMO_CODE;
+  const seed = (db: DemoDb) => seedDemo(db, { demoCode, hash, expiresAt, now, facilityCode, partnerCode, portableId, operatorDemo });
+  // Keep the private invitation flow as it was. The permanent workspace has
+  // to seed atomically because a second operator can open it mid-creation.
+  return operatorDemo ? prisma.$transaction(seed, { timeout: 30_000 }) : seed(prisma);
+}
+
+async function seedDemo(db: DemoDb, { demoCode, hash, expiresAt, now, facilityCode, partnerCode, portableId, operatorDemo }: {
+  demoCode: string; hash: string; expiresAt: Date | null; now: Date; facilityCode: string;
+  partnerCode: string; portableId: string; operatorDemo: boolean;
+}) {
   const phone = '0700 000 900';
-  const clinic = await prisma.clinic.create({
+  const clinic = await db.clinic.create({
     data: {
-      facilityCode: await generateFacilityCode(),
-      name: DEMO_FACILITY_NAME,
+      facilityCode,
+      name: operatorDemo ? 'Bulamu Role Preview' : DEMO_FACILITY_NAME,
       facilityType: 'HEALTH_CENTRE_III',
       phone,
       phoneKey: normalizePhoneKey(phone),
@@ -127,24 +181,31 @@ export async function createDemoFacility(now: Date = new Date()): Promise<DemoRe
     },
   });
 
-  const users = {} as Record<(typeof STAFF)[number]['key'], { id: string; role: string }>;
+  const users: Record<string, { id: string; role: string }> = {};
   const accounts: DemoAccount[] = [];
-  for (const s of STAFF) {
+  const staff = operatorDemo ? [...STAFF, IMAGING_STAFF] : STAFF;
+  for (const s of staff) {
     const email = demoEmail(s.key, demoCode);
-    const user = await prisma.user.create({ data: { email, password: hash, name: s.name, role: s.role, clinicId: clinic.id } });
+    const user = await db.user.create({ data: { email, password: hash, name: s.name, role: s.role, clinicId: clinic.id } });
     users[s.key] = { id: user.id, role: s.role };
     accounts.push({ role: s.role, roleTitle: roleTitle(s.role), name: s.name, email });
   }
 
-  await seedDemoRecords(clinic.id, users, now);
-  await seedReferralPartner(clinic.id, users, now);
+  await seedDemoRecords(db, clinic.id, users, now);
+  await seedReferralPartner(db, clinic.id, users, now, partnerCode, expiresAt);
 
   // The patient's side: a Patient Portal account for one of the demo patients,
   // with the same password, ready to use (no first-time password change).
-  const portalPatient = await prisma.patient.findFirstOrThrow({ where: { clinicId: clinic.id, name: DEMO_PORTAL_PATIENT } });
-  const portal = await prisma.patientAccount.create({
+  const portalPatient = await db.patient.findFirstOrThrow({ where: { clinicId: clinic.id, name: DEMO_PORTAL_PATIENT } });
+  if (operatorDemo) {
+    await db.imagingRequest.create({ data: {
+      clinicId: clinic.id, patientId: portalPatient.id, modality: 'ULTRASOUND',
+      examination: 'Abdominal ultrasound', requestedBy: 'Dr Samuel Okello', requestedByUserId: users.doctor.id,
+    } });
+  }
+  const portal = await db.patientAccount.create({
     data: {
-      portableId: await generatePortableId(),
+      portableId,
       email: demoEmail('patient', demoCode),
       phone: portalPatient.phone,
       phoneKey: normalizePhoneKey(portalPatient.phone),
@@ -156,7 +217,7 @@ export async function createDemoFacility(now: Date = new Date()): Promise<DemoRe
     },
   });
   const patient = { name: DEMO_PORTAL_PATIENT, email: portal.email, portableId: portal.portableId };
-  return { clinicId: clinic.id, facilityCode: clinic.facilityCode, demoCode, password, expiresAt, accounts, patient };
+  return { clinicId: clinic.id, facilityCode: clinic.facilityCode, accounts, patient };
 }
 
 export const DEMO_PARTNER_NAME = 'Bulamu Referral Hospital';
@@ -166,21 +227,20 @@ export const DEMO_PARTNER_NAME = 'Bulamu Referral Hospital';
  * both directions without a demo ever reaching a real facility. It has no
  * staff, closes with its demo and is not a demo of its own (parentFacilityId).
  */
-async function seedReferralPartner(clinicId: string, users: Record<string, { id: string; role: string }>, now: Date) {
-  const demo = await prisma.clinic.findUniqueOrThrow({ where: { id: clinicId }, select: { demoExpiresAt: true } });
+async function seedReferralPartner(db: Prisma.TransactionClient, clinicId: string, users: Record<string, { id: string; role: string }>, now: Date, facilityCode: string, expiresAt: Date | null) {
   const phone = '0700 000 950';
-  const partner = await prisma.clinic.create({
+  const partner = await db.clinic.create({
     data: {
-      facilityCode: await generateFacilityCode(), name: DEMO_PARTNER_NAME, facilityType: 'HOSPITAL', phone, phoneKey: normalizePhoneKey(phone),
+      facilityCode, name: DEMO_PARTNER_NAME, facilityType: 'HOSPITAL', phone, phoneKey: normalizePhoneKey(phone),
       address: 'Plot 2, Demo Hill, Kampala', district: 'Kampala', isActive: true, registrationStatus: 'APPROVED', approvedAt: now,
-      isDemo: true, demoExpiresAt: demo.demoExpiresAt, parentFacilityId: clinicId,
+      isDemo: true, demoExpiresAt: expiresAt, parentFacilityId: clinicId,
     },
   });
   const day = (n: number) => new Date(now.getTime() + n * DAY);
 
   // Sent: Opio Daniel, referred on for a scan and accepted.
-  const opio = await prisma.patient.findFirstOrThrow({ where: { clinicId, name: 'Opio Daniel' } });
-  await prisma.referral.create({
+  const opio = await db.patient.findFirstOrThrow({ where: { clinicId, name: 'Opio Daniel' } });
+  await db.referral.create({
     data: {
       patientId: opio.id, fromClinicId: clinicId, toClinicId: partner.id, urgency: 'ROUTINE', status: 'ACCEPTED',
       reason: 'Abdominal ultrasound for recurrent urinary infections',
@@ -190,13 +250,13 @@ async function seedReferralPartner(clinicId: string, users: Record<string, { id:
   });
 
   // Received: a patient referred in from the hospital, waiting for the front desk.
-  const incoming = await prisma.patient.create({
+  const incoming = await db.patient.create({
     data: {
       clinicId: partner.id, name: 'Kisakye Ruth', phone: '0700 000 951', sex: 'FEMALE', dateOfBirth: new Date('1990-03-09'),
       district: 'Kampala', allergyStatus: 'NONE_KNOWN', consentGivenAt: day(-2),
     },
   });
-  await prisma.referral.create({
+  await db.referral.create({
     data: {
       patientId: incoming.id, fromClinicId: partner.id, toClinicId: clinicId, urgency: 'URGENT', status: 'PENDING',
       reason: 'Follow-up of hypertension closer to home',
@@ -245,7 +305,7 @@ export type DemoUsage = {
  */
 export async function demoUsage(now: Date = new Date(), limit = 50): Promise<DemoUsage[]> {
   const demos = await prisma.clinic.findMany({
-    where: { isDemo: true, parentFacilityId: null },
+    where: { isDemo: true, parentFacilityId: null, facilityCode: { not: OPERATOR_DEMO_CODE } },
     orderBy: { createdAt: 'desc' },
     take: limit,
     select: {
@@ -285,7 +345,7 @@ export async function demoUsage(now: Date = new Date(), limit = 50): Promise<Dem
   });
 }
 
-async function seedDemoRecords(clinicId: string, users: Record<string, { id: string; role: string }>, now: Date) {
+async function seedDemoRecords(db: DemoDb, clinicId: string, users: Record<string, { id: string; role: string }>, now: Date) {
   // The given hour (East Africa Time) on the Kampala day `days` from today.
   const at = (days: number, hour = 9) => {
     const kampala = new Date(now.getTime() + days * DAY + 3 * 60 * 60 * 1000);
@@ -304,10 +364,15 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
     { name: 'Metronidazole 400 mg', quantity: 320, unit: 'tablets', reorderLevel: 100, price: 80, expiryDays: 350 },
   ];
   // Each with its opening stock recorded, as a real facility's would be.
-  const medicines = await Promise.all(stock.map((m) => prisma.$transaction((tx) => createStockItem(tx, {
-    clinicId, userId: users.pharmacist.id, name: m.name, unit: m.unit, reorderLevel: m.reorderLevel, price: m.price,
-    quantity: m.quantity, expiryDate: new Date(now.getTime() + m.expiryDays * DAY),
-  }))));
+  const medicines = await Promise.all(stock.map((m) => {
+    const input = {
+      clinicId, userId: users.pharmacist.id, name: m.name, unit: m.unit, reorderLevel: m.reorderLevel, price: m.price,
+      quantity: m.quantity, expiryDate: new Date(now.getTime() + m.expiryDays * DAY),
+    };
+    return '$transaction' in db
+      ? db.$transaction((tx) => createStockItem(tx, input))
+      : createStockItem(db, input);
+  }));
   const medicineId = (name: string) => medicines.find((m) => m.name.startsWith(name))?.id ?? null;
 
   // --- Patients -------------------------------------------------------------------
@@ -323,7 +388,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   ] as const;
   const patients = [];
   for (const [i, p] of people.entries()) {
-    patients.push(await prisma.patient.create({
+    patients.push(await db.patient.create({
       data: {
         clinicId, name: p.name, phone: `0700 000 9${String(i + 10)}`, sex: p.sex, dateOfBirth: new Date(p.dob),
         village: p.village, parish: 'Nakasero', subCounty: 'Central Division', district: 'Kampala',
@@ -357,10 +422,10 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   const priceOf = (id: string | null) => medicines.find((m) => m.id === id)?.price ?? 0;
   for (const [i, v] of visits.entries()) {
     const patient = patients[v.patient];
-    const appointment = await prisma.appointment.create({
+    const appointment = await db.appointment.create({
       data: { clinicId, patientId: patient.id, doctorId: doctor, date: at(v.days), time: `${9 + i}:00`, status: 'COMPLETED', createdAt: at(v.days - 1) },
     });
-    const consultation = await prisma.consultation.create({
+    const consultation = await db.consultation.create({
       data: {
         appointmentId: appointment.id, patientId: patient.id, diagnosis: v.dx[0].description, symptoms: v.symptoms,
         clinicalNotes: 'Example note for the demonstration facility.', serviceTags: [], createdAt: at(v.days, 10), recordedByUserId: doctor,
@@ -378,7 +443,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
     });
     let labTestId: string | null = null;
     if (v.lab) {
-      labTestId = (await prisma.labTest.create({
+      labTestId = (await db.labTest.create({
         data: {
           patientId: patient.id, consultationId: consultation.id, testName: v.lab.test, results: v.lab.result ?? '',
           status: v.lab.result ? 'COMPLETED' : 'PENDING', orderedBy: 'Dr Samuel Okello', orderedByUserId: doctor,
@@ -399,7 +464,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
       })),
     ];
     const total = lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
-    const invoice = await prisma.invoice.create({
+    const invoice = await db.invoice.create({
       data: {
         clinicId, patientId: patient.id, consultationId: consultation.id, amount: total, createdAt: at(v.days, 10), createdByUserId: doctor,
         items: { create: lines.map((l) => ({ ...l, amount: l.quantity * l.unitPrice, addedByUserId: doctor, createdAt: at(v.days, 10) })) },
@@ -409,7 +474,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   }
 
   // A walk-in buying paracetamol over the counter this morning - a bill without a visit.
-  const walkIn = await prisma.invoice.create({
+  const walkIn = await db.invoice.create({
     data: {
       clinicId, patientId: patients[5].id, amount: 1000, createdAt: at(0, 9), createdByUserId: users.pharmacist.id,
       items: { create: { kind: 'MEDICINE', description: 'Paracetamol 500 mg', quantity: 20, unitPrice: 50, amount: 1000, addedByUserId: users.pharmacist.id, createdAt: at(0, 9) } },
@@ -421,25 +486,25 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   for (const t of takings) if (t.at > now) t.at = new Date(now.getTime() - 60 * 1000);
   takings.sort((a, b) => a.at.getTime() - b.at.getTime());
   for (const [n, t] of takings.entries()) {
-    await prisma.patientPayment.create({
+    await db.patientPayment.create({
       data: {
         clinicId, invoiceId: t.invoiceId, receiptNumber: n + 1, amount: t.amount, method: t.method, reference: t.reference ?? null,
         receivedByUserId: t.invoiceId === walkIn.id ? users.pharmacist.id : users.frontdesk.id, receivedAt: t.at, createdAt: t.at,
       },
     });
   }
-  await prisma.clinic.update({ where: { id: clinicId }, data: { lastReceiptNumber: takings.length } });
-  for (const invoice of await prisma.invoice.findMany({ where: { clinicId }, include: { payments: true } })) {
+  await db.clinic.update({ where: { id: clinicId }, data: { lastReceiptNumber: takings.length } });
+  for (const invoice of await db.invoice.findMany({ where: { clinicId }, include: { payments: true } })) {
     const paid = invoice.payments.reduce((sum, p) => sum + p.amount, 0);
     const last = invoice.payments.map((p) => p.receivedAt.getTime()).sort().pop();
-    await prisma.invoice.update({
+    await db.invoice.update({
       where: { id: invoice.id },
       data: { amountPaid: paid, status: paid >= invoice.amount ? 'PAID' : 'PENDING', paidAt: paid >= invoice.amount && last ? new Date(last) : null },
     });
   }
 
   // Money paid out this month, so the month's income can be set against it.
-  await prisma.expense.createMany({
+  await db.expense.createMany({
     data: [
       { clinicId, category: 'MEDICINES_SUPPLIES', description: 'Restock: antimalarials and antibiotics', amount: 350000, spentOn: at(-8, 12), method: 'BANK', paidTo: 'Joint Medical Store', reference: 'TRF 004512', recordedByUserId: users.admin.id },
       { clinicId, category: 'UTILITIES', description: 'Electricity (Yaka tokens)', amount: 85000, spentOn: at(-4, 12), method: 'MOBILE_MONEY', paidTo: 'UMEME', recordedByUserId: users.admin.id },
@@ -449,29 +514,29 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
 
   // --- Today's and upcoming appointments ------------------------------------------------
   for (const [i, p] of [patients[5], patients[6], patients[7]].entries()) {
-    await prisma.appointment.create({ data: { clinicId, patientId: p.id, doctorId: doctor, date: at(i === 2 ? 1 : 0), time: `${14 + i}:00`, status: 'SCHEDULED', notes: i === 0 ? 'Review visit' : null } });
+    await db.appointment.create({ data: { clinicId, patientId: p.id, doctorId: doctor, date: at(i === 2 ? 1 : 0), time: `${14 + i}:00`, status: 'SCHEDULED', notes: i === 0 ? 'Review visit' : null } });
   }
 
   // --- Wards: one patient admitted now, one discharged -------------------------------------
   const [female, male] = await Promise.all([
-    prisma.ward.create({ data: { clinicId, name: 'Female Ward', type: 'FEMALE', beds: 12 } }),
-    prisma.ward.create({ data: { clinicId, name: 'Male Ward', type: 'MALE', beds: 10 } }),
-    prisma.ward.create({ data: { clinicId, name: 'Maternity', type: 'MATERNITY', beds: 8 } }),
+    db.ward.create({ data: { clinicId, name: 'Female Ward', type: 'FEMALE', beds: 12 } }),
+    db.ward.create({ data: { clinicId, name: 'Male Ward', type: 'MALE', beds: 10 } }),
+    db.ward.create({ data: { clinicId, name: 'Maternity', type: 'MATERNITY', beds: 8 } }),
   ]);
-  const admitted = await prisma.admission.create({
+  const admitted = await db.admission.create({
     data: {
       clinicId, patientId: patients[0].id, wardId: female.id, bed: '3', reason: 'Severe malaria with vomiting', admissionIcd10Code: 'B50.9',
       attendingDoctorId: doctor, admittedByUserId: nurse, admittedAt: at(-1, 15),
     },
   });
-  await prisma.admissionNote.createMany({
+  await db.admissionNote.createMany({
     data: [
       { admissionId: admitted.id, authorUserId: nurse, authorRole: 'NURSE', kind: 'OBSERVATION', vitals: { temperatureC: 38.9, pulse: 112, systolic: 104, diastolic: 66, spo2: 96 }, createdAt: at(-1, 16) },
       { admissionId: admitted.id, authorUserId: doctor, authorRole: 'DOCTOR', kind: 'WARD_ROUND', note: 'Started on IV artesunate. Review in the morning.', createdAt: at(-1, 17) },
       { admissionId: admitted.id, authorUserId: nurse, authorRole: 'NURSE', kind: 'OBSERVATION', vitals: { temperatureC: 37.6, pulse: 92, systolic: 112, diastolic: 70, spo2: 98 }, createdAt: at(0, 8) },
     ],
   });
-  await prisma.admission.create({
+  await db.admission.create({
     data: {
       clinicId, patientId: patients[7].id, wardId: male.id, bed: '6', reason: 'Pneumonia', admissionIcd10Code: 'J18.9',
       attendingDoctorId: doctor, admittedByUserId: nurse, admittedAt: at(-9, 11), status: 'DISCHARGED', dischargedAt: at(-4, 12), dischargedByUserId: doctor,
@@ -482,7 +547,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   });
 
   // --- Reproductive health, for a female patient -------------------------------------------
-  await prisma.reproductiveHealthRecord.create({
+  await db.reproductiveHealthRecord.create({
     data: {
       patientId: patients[4].id, recordedById: nurse, lastMenstrualPeriodDate: at(-20), cycleLengthDays: 28, flowDurationDays: 5,
       familyPlanningMethod: 'INJECTABLE', pregnancyStatus: 'NOT_PREGNANT', gravida: 1, para: 1, notes: 'Example record.',
@@ -493,7 +558,7 @@ async function seedDemoRecords(clinicId: string, users: Record<string, { id: str
   const note = (userId: string, type: string, title: string, body: string, link: string, hoursAgo: number) => ({
     userId, clinicId, type: type as any, title, body, link, createdAt: new Date(now.getTime() - hoursAgo * 3600 * 1000),
   });
-  await prisma.notification.createMany({
+  await db.notification.createMany({
     data: [
       note(users.pharmacist.id, 'NEW_PRESCRIPTION', 'New prescription: Nakimuli Agnes', '1 item to dispense for Nakimuli Agnes.', '/dispensing', 30),
       note(users.pharmacist.id, 'LOW_STOCK', 'Low stock: Amoxicillin 500 mg', '60 capsules left - at or below the reorder level of 150.', '/inventory', 20),

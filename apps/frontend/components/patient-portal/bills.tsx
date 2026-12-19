@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { Download, Info, Receipt } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,7 @@ export function PortalBills({ records, onError }: { records: PortalRecord[]; onE
   const openReceipt = async (paymentId: string) => {
     setOpening(paymentId);
     try {
-      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/payments/${paymentId}/receipt/pdf`, localStorage.getItem('patientToken'));
+      await openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/payments/${paymentId}/receipt/pdf`, authStorage().getItem('patientToken'));
     } catch (err: any) {
       onError(err?.message || "The receipt couldn't be opened just now. Please try again.");
     } finally {

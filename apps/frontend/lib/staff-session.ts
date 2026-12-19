@@ -1,3 +1,4 @@
+import { authStorage, clearRolePreview, inRolePreview } from '@/lib/session-storage';
 import { fetchPageRead, isApiAddress } from './api-connection';
 
 // The staff sign-in on this device: when it runs out, how it ends, and what
@@ -32,8 +33,8 @@ const keepOnSignOut = (key: string) => key === REMEMBERED_EMAIL_KEY || key.start
 /** The signed-in user, if this device has a session that hasn't run out. */
 export function liveSessionUser(): { role?: string } | null {
   try {
-    const token = localStorage.getItem('token');
-    const user = JSON.parse(localStorage.getItem('user') || 'null');
+    const token = authStorage().getItem('token');
+    const user = JSON.parse(authStorage().getItem('user') || 'null');
     if (!token || !user) return null;
     const expiry = tokenExpiry(token);
     return expiry === null || expiry > Date.now() ? user : null;
@@ -45,6 +46,10 @@ export function liveSessionUser(): { role?: string } | null {
 /** Signs this device out. */
 export function clearStaffSession() {
   try {
+    if (inRolePreview()) {
+      clearRolePreview();
+      return;
+    }
     const kept = Object.keys(localStorage).filter(keepOnSignOut).map((key) => [key, localStorage.getItem(key)!] as const);
     localStorage.clear();
     for (const [key, value] of kept) localStorage.setItem(key, value);
@@ -69,7 +74,7 @@ export function sessionEndMessage(reason: string | null): string | null {
  * is taken to sign in instead of watching pages fail to load. A 401 for any
  * other reason (a patient's wrong PIN, say) is left to the page.
  */
-export function watchForEndedSession(onEnded: () => void): () => void {
+export function watchForEndedSession(onEnded: () => void, tokenKey = 'token'): () => void {
   const apiUrl = process.env.NEXT_PUBLIC_API_URL;
   const original = window.fetch;
   if (!apiUrl) return () => {};
@@ -79,7 +84,7 @@ export function watchForEndedSession(onEnded: () => void): () => void {
     const response = await (isApi ? fetchPageRead(original, input, init) : original(input, init));
     if (response.status !== 401) return response;
     try {
-      const token = localStorage.getItem('token');
+      const token = authStorage().getItem(tokenKey);
       const sent = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('Authorization');
       if (isApi && token && sent === `Bearer ${token}`) {
         const body = await response.clone().json().catch(() => null);

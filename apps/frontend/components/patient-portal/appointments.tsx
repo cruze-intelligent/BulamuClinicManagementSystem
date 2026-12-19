@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { CalendarClock, CalendarPlus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -41,7 +42,7 @@ export function PortalAppointments({ records, onChanged, onError }: { records: P
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/appointments/request`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${localStorage.getItem('patientToken')}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${authStorage().getItem('patientToken')}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ recordId, preferredDate: date, preferredTime: time || undefined, reason: reason.trim() || undefined }),
       });
       const body = await res.json();

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ChartBoard } from '@/components/chart-board';
 
 import { useCallback, useEffect, useState } from 'react';
@@ -67,7 +68,7 @@ export default function SuperAdminFinancesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/super-admin/finances`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/super-admin/finances`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.success) throw new Error(body.error || 'Could not load the finances - please try again.');
       setData(body.finances);
@@ -86,7 +87,7 @@ export default function SuperAdminFinancesPage() {
   const download = async (key: string, url: string, filename: string) => {
     setDownloading(key);
     try {
-      const { emailedTo } = await downloadWithAuth(url, localStorage.getItem('token'), filename);
+      const { emailedTo } = await downloadWithAuth(url, authStorage().getItem('token'), filename);
       if (emailedTo) setNotice(reportReadyMessage(key === 'csv' ? 'Payments export' : 'Receipt', emailedTo));
     } catch (e: any) {
       setError(e.message || 'The download failed - please try again.');

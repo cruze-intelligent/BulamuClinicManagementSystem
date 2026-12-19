@@ -1,8 +1,10 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { useAuth } from '@/lib/useAuth';
+import { RolePreviewCard } from '@/components/role-preview-card';
 import { DemoFacilityCard } from '@/components/demo-facility-card';
 import { SampleDocumentsCard } from '@/components/sample-documents-card';
 
@@ -21,7 +23,7 @@ export default function SuperAdminDemosPage() {
   useEffect(() => {
     if (!isOperator) return;
     // Where the samples go - the operator inbox the server is set up with.
-    fetch(`${API}/super-admin/system`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+    fetch(`${API}/super-admin/system`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
       .then((res) => res.json())
       .then((data) => setInbox(data.system?.mail?.operatorInbox ?? null))
       .catch(() => setInbox(null));
@@ -43,6 +45,7 @@ export default function SuperAdminDemosPage() {
         </p>
       </header>
 
+      <RolePreviewCard />
       <DemoFacilityCard />
       <SampleDocumentsCard inbox={inbox} />
     </main>

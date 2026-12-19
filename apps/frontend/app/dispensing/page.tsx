@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, PackageX, RefreshCw, Undo2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -45,7 +46,7 @@ function groupByConsultation(items: Item[]): Group[] {
 }
 
 const api = (path: string) => `${process.env.NEXT_PUBLIC_API_URL}${path}`;
-const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+const authHeaders = () => ({ Authorization: `Bearer ${authStorage().getItem('token')}` });
 // A request that sends JSON says so; one with no body must not - the server refuses "JSON" with nothing in it.
 const jsonHeaders = () => ({ ...authHeaders(), 'Content-Type': 'application/json' });
 

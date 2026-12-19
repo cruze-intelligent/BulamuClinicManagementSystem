@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import type { ChargeKind } from './finance';
 import { LAB_TESTS_CATALOG } from './lab-tests-catalog';
@@ -106,7 +107,7 @@ export function rememberPriceList(clinicId: string, prices: ServicePrice[]) {
 
 const currentClinicId = (): string | null => {
   try {
-    return JSON.parse(localStorage.getItem('user') || '{}').clinicId ?? null;
+    return JSON.parse(authStorage().getItem('user') || '{}').clinicId ?? null;
   } catch {
     return null;
   }
@@ -121,7 +122,7 @@ export function usePriceList(): { prices: ServicePrice[]; reload: () => Promise<
     const id = currentClinicId();
     if (!id || !navigator.onLine) return;
     try {
-      const res = await fetch(`${API}/clinics/${id}/price-list`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      const res = await fetch(`${API}/clinics/${id}/price-list`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } });
       const data = await res.json();
       if (res.ok && data.success) rememberPriceList(id, data.prices);
     } catch {

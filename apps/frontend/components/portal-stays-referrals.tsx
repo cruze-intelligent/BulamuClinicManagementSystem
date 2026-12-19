@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { ArrowRightLeft, BedDouble, FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { openDocumentPreview } from '@/lib/document-preview';
@@ -14,7 +15,7 @@ const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: '
 const STATUS: Record<string, string> = { PENDING: 'Waiting for the facility to reply', ACCEPTED: 'Accepted', DECLINED: 'Declined', COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
 
 const open = (path: string) =>
-  openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}${path}`, localStorage.getItem('patientToken')).catch((e: any) => alert(e.message));
+  openDocumentPreview(`${process.env.NEXT_PUBLIC_API_URL}${path}`, authStorage().getItem('patientToken')).catch((e: any) => alert(e.message));
 
 /** A patient's referrals and hospital stays at one facility, with their letters. */
 export function PortalStaysAndReferrals({ referrals, stays }: { referrals: PortalReferral[]; stays: PortalStay[] }) {

@@ -6,6 +6,7 @@ import { normalizePhoneKey } from '../lib/patient-account';
 import { sendPasswordLink } from '../lib/portal-invite';
 import { sendRouteError } from '../lib/http-error';
 import { DEMO_EMAIL_DOMAIN, isDemoStaffEmail, tidyDemoPassword } from '../lib/demo-facility';
+import { isOperatorDemo } from '../lib/operator-demo';
 
 const MIN_PASSWORD_LENGTH = 10;
 
@@ -30,6 +31,7 @@ export async function patientAuthRoutes(fastify: FastifyInstance) {
     try {
       const phoneKey = normalizePhoneKey(identifier);
       const account = await prisma.patientAccount.findFirst({
+        include: { createdByClinic: { select: { isDemo: true, facilityCode: true } } },
         where: {
           OR: [
             { portableId: identifier.toUpperCase() },
@@ -48,6 +50,7 @@ export async function patientAuthRoutes(fastify: FastifyInstance) {
         }
         return reply.status(401).send({ error: 'Invalid credentials' });
       }
+      if (isOperatorDemo(account.createdByClinic)) return reply.status(401).send({ error: 'Invalid credentials' });
 
       let validPassword = await bcrypt.compare(String(password), account.password);
       // Demo passwords forgive the capitals and spaces a phone adds.

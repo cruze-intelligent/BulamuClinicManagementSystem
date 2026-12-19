@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ban, CheckCircle2, FileDown, Loader2, Mail, MessageCircle, MessageSquareText, Plus, Printer, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -44,7 +45,7 @@ export const STATE_STYLE: Record<Bill['state'], string> = {
 
 const OTHER = '__other__';
 const API = process.env.NEXT_PUBLIC_API_URL;
-const token = () => (typeof window === 'undefined' ? null : localStorage.getItem('token'));
+const token = () => (typeof window === 'undefined' ? null : authStorage().getItem('token'));
 async function call(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API}${path}`, {
     ...init,

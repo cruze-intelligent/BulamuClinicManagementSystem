@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -68,7 +69,7 @@ export function PatientDetailsEditor({
   const request = async (method: 'PATCH' | 'DELETE', body?: unknown) => {
     const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${patient.id}`, {
       method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
       body: JSON.stringify(body ?? {}),
     });
     const data = await res.json().catch(() => ({}));

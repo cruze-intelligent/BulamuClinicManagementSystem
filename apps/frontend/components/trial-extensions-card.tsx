@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { CalendarPlus, Hourglass, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,7 @@ export function TrialExtensionsCard({ facilities, onExtended }: { facilities: Tr
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/billing/trial/${facility.id}/extend`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${localStorage.getItem('token')}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStorage().getItem('token')}` },
         body: JSON.stringify({ days: chosen }),
       });
       const data = await res.json().catch(() => ({}));

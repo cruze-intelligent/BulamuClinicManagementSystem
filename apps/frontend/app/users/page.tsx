@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { Building2, CheckCircle2, ChevronRight, KeyRound, Pencil, Search, ShieldPlus, Trash2, UserCheck, UserPlus, UserX, X } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -50,7 +51,7 @@ async function call(path: string, method: string, body?: unknown) {
   const res = await fetch(`${API}${path}`, {
     method,
     // A JSON content type only with a body - the server refuses an empty JSON body.
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${localStorage.getItem('token')}` },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), Authorization: `Bearer ${authStorage().getItem('token')}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -79,7 +80,7 @@ export default function UsersPage() {
   const [units, setUnits] = useState<Department[]>([]);
 
   const fetchUsers = async () => {
-    const clinicId = JSON.parse(localStorage.getItem('user') || '{}').clinicId;
+    const clinicId = JSON.parse(authStorage().getItem('user') || '{}').clinicId;
     try {
       const data = await call(`/users/${clinicId}`, 'GET');
       setUsers(Array.isArray(data.users) ? data.users : []);
@@ -336,7 +337,7 @@ function StaffCard({
             run(async () => {
               const { user: saved } = await call(`/users/${user.id}`, 'PATCH', isMe ? { name: edit.name, email: edit.email } : edit);
               // Your own name and email as shown in the menu.
-              if (isMe) localStorage.setItem('user', JSON.stringify({ ...JSON.parse(localStorage.getItem('user') || '{}'), name: saved.name, email: saved.email }));
+              if (isMe) authStorage().setItem('user', JSON.stringify({ ...JSON.parse(authStorage().getItem('user') || '{}'), name: saved.name, email: saved.email }));
             }, `${edit.name}'s details were saved.${edit.role !== user.role ? ' They will be asked to sign in again with their new role.' : ''}`);
           }}
         >

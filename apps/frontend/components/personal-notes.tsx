@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, CalendarClock, Check, Circle, NotebookPen, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -49,7 +50,7 @@ export function PersonalNotes({ basePath = '/notes', tokenKey = 'token', patient
   const [now, setNow] = useState(Date.now());
 
   const request = useCallback(async <T,>(path = '', init: RequestInit = {}): Promise<ApiResponse<T>> => {
-    const token = localStorage.getItem(tokenKey);
+    const token = authStorage().getItem(tokenKey);
     const response = await fetch(`${API}${basePath}${path}`, {
       ...init,
       headers: { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },

@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { Ban, Download, Loader2, Printer, Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -30,8 +31,8 @@ type Expense = {
 };
 
 const API = process.env.NEXT_PUBLIC_API_URL;
-const headers = (json = false) => ({ Authorization: `Bearer ${localStorage.getItem('token')}`, ...(json ? { 'Content-Type': 'application/json' } : {}) });
-const clinicId = () => JSON.parse(localStorage.getItem('user') || '{}').clinicId as string;
+const headers = (json = false) => ({ Authorization: `Bearer ${authStorage().getItem('token')}`, ...(json ? { 'Content-Type': 'application/json' } : {}) });
+const clinicId = () => JSON.parse(authStorage().getItem('user') || '{}').clinicId as string;
 const monthName = (month: string) => new Date(`${month}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
 async function get(path: string) {
@@ -209,7 +210,7 @@ function MonthSummary() {
           <Label htmlFor="summary-month" className="text-xs">Month</Label>
           <Input id="summary-month" type="month" value={month} max={kampalaToday().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} className="w-44" />
         </div>
-        <Button variant="outline" size="sm" onClick={() => downloadWithAuth(`${API}/finances/${clinicId()}/export?month=${month}`, localStorage.getItem('token'), `finances-${month}.csv`).then(({ emailedTo }) => setNotice(reportReadyMessage('Spreadsheet', emailedTo))).catch((e) => setError(e.message))}>
+        <Button variant="outline" size="sm" onClick={() => downloadWithAuth(`${API}/finances/${clinicId()}/export?month=${month}`, authStorage().getItem('token'), `finances-${month}.csv`).then(({ emailedTo }) => setNotice(reportReadyMessage('Spreadsheet', emailedTo))).catch((e) => setError(e.message))}>
           <Download className="size-4" aria-hidden="true" />Spreadsheet for your books
         </Button>
       </div>

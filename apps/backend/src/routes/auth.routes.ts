@@ -9,6 +9,7 @@ import { generateFacilityCode, normalizePhoneKey, findDuplicateFacility, duplica
 import { isUniqueConstraintError } from '../lib/prisma';
 import { recordLoginEvent } from '../lib/usage-tracking';
 import { DEMO_EMAIL_DOMAIN, demoHasEnded, isDemoPatientEmail, tidyDemoPassword } from '../lib/demo-facility';
+import { isOperatorDemo } from '../lib/operator-demo';
 import { passwordStamp, REMEMBERED_SESSION, STANDARD_SESSION } from '../lib/session';
 import { sendRouteError } from '../lib/http-error';
 
@@ -135,6 +136,7 @@ export async function authRoutes(fastify: FastifyInstance) {
         return reply.status(401).send({ error: 'Invalid credentials' });
       }
       const who = { id: user.id, clinicId: user.clinicId };
+      if (isOperatorDemo(user.clinic)) return reply.status(401).send({ error: 'Invalid credentials' });
 
       // Verify password first - only reveal account/clinic status to someone
       // who already proved they know the password, so this endpoint can't be

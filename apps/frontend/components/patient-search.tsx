@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -18,8 +19,8 @@ export function PatientSearch() {
     }
 
     setSearching(true);
-    const token = localStorage.getItem('token');
-    const user = JSON.parse(localStorage.getItem('user') || '{}');
+    const token = authStorage().getItem('token');
+    const user = JSON.parse(authStorage().getItem('user') || '{}');
 
     try {
       const response = await fetch(

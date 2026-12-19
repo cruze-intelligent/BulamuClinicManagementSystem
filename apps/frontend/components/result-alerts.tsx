@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useCallback, useEffect, useRef } from 'react';
 import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/useUnreadNotifications';
 import { useStaffNotices } from '@/components/staff-notices';
@@ -39,14 +40,14 @@ export function ResultAlerts() {
 
   const check = useCallback(async () => {
     if (!announce || busy.current || !navigator.onLine || document.visibilityState !== 'visible') return;
-    const token = localStorage.getItem('token');
+    const token = authStorage().getItem('token');
     if (!token) return;
     busy.current = true;
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/notifications?limit=15`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) return;
       const data = await res.json();
-      if (localStorage.getItem('token') !== token) return;
+      if (authStorage().getItem('token') !== token) return;
       const fresh = alertsToPop(data.notifications ?? [], readShown());
       if (!fresh.length) return;
       try {

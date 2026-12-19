@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useEffect, useState } from 'react';
 import { portalDate } from '@/lib/patient-portal';
 import { Card } from '@/components/ui/card';
@@ -28,7 +29,7 @@ export default function PatientPortalAccessPage() {
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const fetchAccess = async () => {
-    const token = localStorage.getItem('patientToken');
+    const token = authStorage().getItem('patientToken');
     try {
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/access`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -51,7 +52,7 @@ export default function PatientPortalAccessPage() {
     if (!confirm(`Revoke ${clinicName}'s access to your records? They will no longer appear in your portal, and staff there will need to verify you again before adding a new visit.`)) return;
     setRevokingId(grantId);
     try {
-      const token = localStorage.getItem('patientToken');
+      const token = authStorage().getItem('patientToken');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/patient-portal/access/${grantId}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },

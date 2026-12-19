@@ -1,5 +1,6 @@
 'use client';
 
+import { authStorage } from '@/lib/session-storage';
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -151,7 +152,7 @@ function RecordConsultationForm() {
       setSentTests((await listLocalLabTests()).filter((t) => t.consultationId === visit.id));
       // Imaging lives on the server only: fetched again whenever this device syncs, so a report shows as it is written.
       if (navigator.onLine) {
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${visit.patientId}/imaging`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } })
+        fetch(`${process.env.NEXT_PUBLIC_API_URL}/patients/${visit.patientId}/imaging`, { headers: { Authorization: `Bearer ${authStorage().getItem('token')}` } })
           .then((r) => r.json())
           .then((d) => setSentImaging((d.requests ?? []).filter((r: SentImaging & { consultationId?: string }) => r.consultationId === visit.id)))
           .catch(() => undefined);
